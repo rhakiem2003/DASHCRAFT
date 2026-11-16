@@ -66,7 +66,7 @@ export function ChartEditorFields({
   const usesSecondary = chartUsesSecondaryValue(widget.chartType)
 
   function patch(partial: Partial<ChartWidgetConfig>) {
-    onChange({ ...widget, ...partial })
+    onChange({ ...widget, ...partial, description: undefined })
   }
 
   return (
@@ -96,8 +96,8 @@ export function ChartEditorFields({
         <ColumnSelect
           value={widget.categoryFieldId}
           columns={isHistogram ? numericColumns : columns}
-          placeholder="Pilih kolom kategori"
-          noneLabel="Tanpa kategori"
+          placeholder={isHistogram ? 'Pilih kolom angka' : 'Pilih kolom kategori'}
+          noneLabel={isHistogram ? 'Pilih kolom angka' : 'Tanpa kategori'}
           onChange={(categoryFieldId) => patch({ categoryFieldId })}
         />
       </EditorField>

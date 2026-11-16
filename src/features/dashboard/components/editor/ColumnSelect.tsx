@@ -23,7 +23,7 @@ export function ColumnSelect({
 }) {
   return (
     <Select
-      value={value ?? NO_COLUMN}
+      value={columns.some((column) => column.id === value) ? value : NO_COLUMN}
       onValueChange={(next) => onChange(next === NO_COLUMN ? undefined : next)}
     >
       <SelectTrigger>

@@ -61,7 +61,7 @@ export function ChartAdvisorPanel({
               key={item.id}
               type="button"
               disabled={active}
-              onClick={() => onChange(applyAdvice(widget, item))}
+              onClick={() => onChange({ ...applyAdvice(widget, item), description: item.reason })}
               className={cn(
                 'w-full rounded-md border bg-card px-2.5 py-2 text-left transition-colors',
                 active
