@@ -8,7 +8,17 @@ export type Aggregation =
   | 'max'
   | 'distinctCount'
 
-export type ChartType = 'bar' | 'line' | 'area' | 'pie' | 'table'
+export type ChartType =
+  | 'column'
+  | 'bar'
+  | 'line'
+  | 'area'
+  | 'pie'
+  | 'combo'
+  | 'scatter'
+  | 'heatmap'
+  | 'histogram'
+  | 'table'
 
 export type DateGroup = 'day' | 'month' | 'year'
 

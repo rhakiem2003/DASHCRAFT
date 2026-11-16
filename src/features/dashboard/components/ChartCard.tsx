@@ -2,8 +2,18 @@ import type { DatasetColumn, DatasetRow } from '@/domain/dataset.types'
 import type { ChartWidgetConfig } from '@/domain/dashboard.types'
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
+import { CHART_TYPE_LABELS } from '@/services/chart-advisor.service'
+import { chartCanStack, chartUsesSeries } from '@/services/widget-validation'
 import { ChartRenderer } from '@/features/dashboard/charts/ChartRenderer'
 import { WidgetMenu } from './WidgetMenu'
+
+function seriesNote(widget: ChartWidgetConfig): string {
+  if (widget.chartType === 'heatmap' || !chartUsesSeries(widget.chartType)) return ''
+  if (!widget.seriesFieldId) return ''
+  return widget.stackMode === 'stacked' && chartCanStack(widget.chartType)
+    ? ' · bertumpuk'
+    : ' · per seri'
+}
 
 export function ChartCard({
   widget,
@@ -52,9 +62,8 @@ export function ChartCard({
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">{widget.title}</p>
           <p className="text-[11px] text-muted-foreground">
-            {widget.chartType === 'pie'
-              ? 'Donut'
-              : widget.chartType.charAt(0).toUpperCase() + widget.chartType.slice(1)}
+            {CHART_TYPE_LABELS[widget.chartType]}
+            {seriesNote(widget)}
           </p>
         </div>
         <div onClick={(event) => event.stopPropagation()}>

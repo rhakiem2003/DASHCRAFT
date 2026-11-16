@@ -73,7 +73,7 @@ export function buildRecommendation(dataset: Dataset): DashboardRecommendation {
     charts.push({
       title: `${primaryNumeric.displayName} per ${primaryDimension.displayName}`,
       reason: 'Kategori + angka: membandingkan total nilai antarkategori.',
-      chartType: 'bar',
+      chartType: primaryDimension.distinctCount <= 8 ? 'column' : 'bar',
       categoryFieldId: primaryDimension.id,
       valueFieldId: primaryNumeric.id,
       aggregation: 'sum',
@@ -123,6 +123,44 @@ export function buildRecommendation(dataset: Dataset): DashboardRecommendation {
         usedCategories.add(otherDimension.id)
       }
     }
+  }
+
+  const topDimension = dimensions
+    .filter((column) => !usedCategories.has(column.id) && column.distinctCount >= 5)
+    .sort((a, b) => b.distinctCount - a.distinctCount)[0]
+
+  if (topDimension && primaryNumeric) {
+    charts.push({
+      title: `Top 5 ${topDimension.displayName} berdasarkan ${primaryNumeric.displayName}`,
+      reason: `${topDimension.displayName} punya ${topDimension.distinctCount} nilai: ranking 5 teratas paling mudah dibaca sebagai batang mendatar.`,
+      chartType: 'bar',
+      categoryFieldId: topDimension.id,
+      valueFieldId: primaryNumeric.id,
+      aggregation: 'sum',
+      dateGroup: 'month',
+      sort: 'descending',
+      limit: 5,
+    })
+    usedCategories.add(topDimension.id)
+  }
+
+  const matrixSeries = dimensions.find(
+    (column) => column.id !== primaryDimension?.id && column.distinctCount <= 8,
+  )
+
+  if (primaryDimension && matrixSeries && primaryNumeric) {
+    charts.push({
+      title: `${primaryNumeric.displayName}: ${primaryDimension.displayName} × ${matrixSeries.displayName}`,
+      reason: 'Dua kategori + angka: matriks memperlihatkan kombinasi terkuat lewat warna.',
+      chartType: 'heatmap',
+      categoryFieldId: primaryDimension.id,
+      seriesFieldId: matrixSeries.id,
+      valueFieldId: primaryNumeric.id,
+      aggregation: 'sum',
+      dateGroup: 'month',
+      sort: 'descending',
+      limit: 10,
+    })
   }
 
   if (charts.length === 0 && primaryDimension) {

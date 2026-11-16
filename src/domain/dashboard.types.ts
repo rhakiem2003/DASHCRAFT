@@ -18,15 +18,25 @@ export interface KpiWidgetConfig extends BaseWidgetConfig {
   numberFormat: NumberFormat
 }
 
-export interface ChartWidgetConfig extends BaseWidgetConfig {
-  kind: 'chart'
+export type ChartSort = 'ascending' | 'descending' | 'none'
+export type StackMode = 'clustered' | 'stacked'
+
+export interface ChartSpec {
   chartType: ChartType
   categoryFieldId?: string
   valueFieldId?: string
   aggregation: Aggregation
   dateGroup: DateGroup
-  sort: 'ascending' | 'descending' | 'none'
+  sort: ChartSort
   limit: number
+  seriesFieldId?: string
+  stackMode?: StackMode
+  secondaryValueFieldId?: string
+  secondaryAggregation?: Aggregation
+}
+
+export interface ChartWidgetConfig extends BaseWidgetConfig, ChartSpec {
+  kind: 'chart'
 }
 
 export type DashboardWidget = KpiWidgetConfig | ChartWidgetConfig
@@ -41,16 +51,9 @@ export interface Dashboard {
   filters: DashboardFilterConfig[]
 }
 
-export interface ChartRecommendation {
+export interface ChartRecommendation extends ChartSpec {
   title: string
   reason: string
-  chartType: ChartType
-  categoryFieldId?: string
-  valueFieldId?: string
-  aggregation: Aggregation
-  dateGroup: DateGroup
-  sort: 'ascending' | 'descending' | 'none'
-  limit: number
 }
 
 export interface KpiRecommendation {

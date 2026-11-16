@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import type {
+  ChartRecommendation,
   ChartWidgetConfig,
   DashboardWidget,
   KpiWidgetConfig,
@@ -16,6 +17,7 @@ import { storageErrorMessage, toStorageError } from '@/db/storage-errors'
 import { applyFilters, countActiveFilters } from '@/services/filter.service'
 import { useDashboardStore } from '@/state/dashboard-store'
 import {
+  createChartWidgetFromRecommendation,
   createDefaultChartWidget,
   createDefaultKpiWidget,
 } from '@/state/dashboard-widgets'
@@ -195,6 +197,14 @@ export function useDashboardWorkspace() {
     toast.success('Grafik ditambahkan')
   }
 
+  function addSuggestedChart(recommendation: ChartRecommendation) {
+    if (!dashboard) return
+    const widget = createChartWidgetFromRecommendation(recommendation, dashboard.widgets.length)
+    addWidget(dashboard.id, widget)
+    setSelectedWidgetId(widget.id)
+    toast.success(`“${widget.title}” ditambahkan`)
+  }
+
   function duplicateWidget(widgetId: string) {
     if (!dashboard) return
     const duplicated = duplicateStoredWidget(dashboard.id, widgetId)
@@ -253,6 +263,7 @@ export function useDashboardWorkspace() {
     closeEditor,
     addKpi,
     addChart,
+    addSuggestedChart,
     duplicateWidget,
     updateWidget,
     moveWidget,

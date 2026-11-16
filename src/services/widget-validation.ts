@@ -1,9 +1,24 @@
-import type { DatasetColumn } from '@/domain/dataset.types'
+import type { ChartType, DatasetColumn } from '@/domain/dataset.types'
 import type {
   ChartWidgetConfig,
   KpiWidgetConfig,
 } from '@/domain/dashboard.types'
 import { requiresNumericColumn } from './aggregation.service'
+
+const SERIES_CHART_TYPES: ChartType[] = ['column', 'bar', 'line', 'area', 'heatmap']
+const STACKABLE_CHART_TYPES: ChartType[] = ['column', 'bar', 'area']
+
+export function chartUsesSeries(chartType: ChartType): boolean {
+  return SERIES_CHART_TYPES.includes(chartType)
+}
+
+export function chartCanStack(chartType: ChartType): boolean {
+  return STACKABLE_CHART_TYPES.includes(chartType)
+}
+
+export function chartUsesSecondaryValue(chartType: ChartType): boolean {
+  return chartType === 'combo' || chartType === 'scatter'
+}
 
 function findColumn(columns: DatasetColumn[], id?: string): DatasetColumn | undefined {
   if (!id) return undefined
@@ -36,6 +51,32 @@ export function validateChartConfig(
 
   if (category?.type === 'date' && !config.dateGroup) {
     problems.push('Pilih pengelompokan tanggal.')
+  }
+
+  if (config.chartType === 'histogram' && category && category.type !== 'number') {
+    problems.push('Histogram membutuhkan kolom angka sebagai sumbu.')
+  }
+
+  if (config.chartType === 'heatmap' && !config.seriesFieldId) {
+    problems.push('Pilih kolom kategori kedua untuk kolom matriks.')
+  }
+
+  if (config.seriesFieldId && chartUsesSeries(config.chartType)) {
+    const series = findColumn(columns, config.seriesFieldId)
+    if (!series) {
+      problems.push('Kolom pemecah seri tidak ditemukan.')
+    } else if (series.id === config.categoryFieldId) {
+      problems.push('Kolom pemecah seri harus berbeda dari kolom kategori.')
+    }
+  }
+
+  if (chartUsesSecondaryValue(config.chartType)) {
+    const secondary = findColumn(columns, config.secondaryValueFieldId)
+    if (!secondary) {
+      problems.push('Pilih kolom angka kedua.')
+    } else if (requiresNumericColumn(config.secondaryAggregation ?? 'sum') && secondary.type !== 'number') {
+      problems.push(`Kolom "${secondary.displayName}" bukan kolom angka.`)
+    }
   }
 
   if (!Number.isFinite(config.limit) || config.limit < 1 || config.limit > 200) {

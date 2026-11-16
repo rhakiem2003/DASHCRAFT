@@ -8,6 +8,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { ChartAdvisorPanel } from './editor/ChartAdvisorPanel'
 import { ChartEditorFields } from './editor/ChartEditorFields'
 import { EditorField } from './editor/EditorField'
 import { KpiEditorFields } from './editor/KpiEditorFields'
@@ -16,11 +17,13 @@ import { WidgetProblems } from './editor/WidgetProblems'
 export function WidgetEditorPanel({
   widget,
   columns,
+  rowCount,
   onChange,
   onClose,
 }: {
   widget: DashboardWidget
   columns: DatasetColumn[]
+  rowCount: number
   onChange: (widget: DashboardWidget) => void
   onClose: () => void
 }) {
@@ -49,7 +52,15 @@ export function WidgetEditorPanel({
           {widget.kind === 'kpi' ? (
             <KpiEditorFields widget={widget} columns={columns} onChange={onChange} />
           ) : (
-            <ChartEditorFields widget={widget} columns={columns} onChange={onChange} />
+            <>
+              <ChartAdvisorPanel
+                widget={widget}
+                columns={columns}
+                rowCount={rowCount}
+                onChange={onChange}
+              />
+              <ChartEditorFields widget={widget} columns={columns} onChange={onChange} />
+            </>
           )}
 
           <WidgetProblems widget={widget} columns={columns} />

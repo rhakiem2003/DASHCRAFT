@@ -1,5 +1,6 @@
 import type { Dataset, DatasetColumn } from '@/domain/dataset.types'
 import type {
+  ChartRecommendation,
   ChartWidgetConfig,
   Dashboard,
   DashboardWidget,
@@ -53,6 +54,22 @@ export function createDefaultChartWidget(
   }
 }
 
+export function createChartWidgetFromRecommendation(
+  recommendation: ChartRecommendation,
+  order: number,
+): ChartWidgetConfig {
+  const { title, reason, ...spec } = recommendation
+  return {
+    ...spec,
+    id: crypto.randomUUID(),
+    kind: 'chart',
+    title,
+    description: reason,
+    visible: true,
+    order,
+  }
+}
+
 export function createDashboardFromDataset(dataset: Dataset): Dashboard {
   const recommendation = buildRecommendation(dataset)
   const now = new Date().toISOString()
@@ -69,21 +86,9 @@ export function createDashboardFromDataset(dataset: Dataset): Dashboard {
     numberFormat: kpi.numberFormat,
   }))
 
-  const chartWidgets: DashboardWidget[] = recommendation.charts.map((chart, index) => ({
-    id: crypto.randomUUID(),
-    kind: 'chart',
-    title: chart.title,
-    description: chart.reason,
-    visible: true,
-    order: kpiWidgets.length + index,
-    chartType: chart.chartType,
-    categoryFieldId: chart.categoryFieldId,
-    valueFieldId: chart.valueFieldId,
-    aggregation: chart.aggregation,
-    dateGroup: chart.dateGroup,
-    sort: chart.sort,
-    limit: chart.limit,
-  }))
+  const chartWidgets: DashboardWidget[] = recommendation.charts.map((chart, index) =>
+    createChartWidgetFromRecommendation(chart, kpiWidgets.length + index),
+  )
 
   return {
     id: crypto.randomUUID(),

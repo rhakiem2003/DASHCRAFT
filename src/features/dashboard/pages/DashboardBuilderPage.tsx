@@ -95,8 +95,11 @@ export function DashboardBuilderPage() {
           <DashboardToolbar
             kpiCount={workspace.kpiWidgets.length}
             chartCount={workspace.chartWidgets.length}
+            dataset={dataset}
+            existingCharts={workspace.chartWidgets}
             onAddKpi={workspace.addKpi}
             onAddChart={workspace.addChart}
+            onAddSuggestedChart={workspace.addSuggestedChart}
           />
         </div>
 
@@ -147,6 +150,7 @@ export function DashboardBuilderPage() {
         <WidgetEditorPanel
           widget={editingWidget}
           columns={dataset.columns}
+          rowCount={dataset.rows.length}
           onChange={workspace.updateWidget}
           onClose={workspace.closeEditor}
         />
