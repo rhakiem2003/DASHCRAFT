@@ -13,12 +13,26 @@ import {
   parseWorkbook,
   validateFile,
 } from '@/services/file-import.service'
+import { parseCroissantMetadata, selectBestDistribution } from '@/services/croissant.service'
 
 export interface PendingImport {
   file: File
   workbook: WorkBook
   sheets: string[]
   fileType: SourceFileType
+}
+
+export function checkLargeFile(file: File) {
+  const sizeMB = file.size / (1024 * 1024)
+  const isMobile = typeof navigator !== 'undefined' && /Mobi|Android/i.test(navigator.userAgent)
+  const deviceMemory = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory : undefined
+  const isLowMemory = deviceMemory !== undefined && deviceMemory <= 4
+
+  if (sizeMB > 30 && (isMobile || isLowMemory)) {
+    toast.warning('File besar terdeteksi', {
+      description: `Perangkat Anda mungkin melambat saat memproses ${sizeMB.toFixed(1)} MB. Lanjutkan?`,
+    })
+  }
 }
 
 export function useDatasetImport() {
@@ -54,7 +68,39 @@ export function useDatasetImport() {
     navigate(`/data-preview/${dataset.id}`)
   }
 
+async function handleCroissantFile(file: File) {
+    setError(null)
+    setProcessing(true)
+    try {
+      const text = await file.text()
+      const croissant = parseCroissantMetadata(text)
+      const bestDist = selectBestDistribution(croissant.distributions)
+      if (!bestDist) {
+        throw new ImportError('no-sheets', 'Tidak ada file data yang ditemukan dalam metadata Croissant.')
+      }
+
+      if (bestDist.contentUrl.startsWith('http://') || bestDist.contentUrl.startsWith('https://')) {
+        const res = await fetch(bestDist.contentUrl)
+        if (!res.ok) throw new Error('Gagal mengunduh file data dari URL distribusi.')
+        const blob = await res.blob()
+        const dataFile = new File([blob], bestDist.id || 'dataset.csv', {
+            type: bestDist.encodingFormat || 'text/csv'
+        })
+        checkLargeFile(dataFile)
+        await handleFile(dataFile)
+      } else {
+        throw new ImportError('corrupted-file', `URL distribusi "${bestDist.contentUrl}" memerlukan akses internet.`)
+      }
+    } catch (caught: any) {
+      const message = caught?.message || 'Gagal memproses metadata Croissant.'
+      setError(message)
+      toast.error('Gagal import Croissant', { description: message })
+      setProcessing(false)
+    }
+  }
+
   async function handleFile(file: File) {
+    checkLargeFile(file)
     setError(null)
     setProcessing(true)
     try {
@@ -101,6 +147,7 @@ export function useDatasetImport() {
     error,
     pending,
     handleFile,
+    handleCroissantFile,
     confirmSheet,
     closeSheet: () => setPending(null),
   }

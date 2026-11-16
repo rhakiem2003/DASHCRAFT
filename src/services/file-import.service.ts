@@ -3,8 +3,8 @@ import type { Dataset, SourceFileType } from '@/domain/dataset.types'
 import { normalizeSheet } from './data-normalizer.service'
 import { profileColumns, refreshLabelWarnings } from './data-profiler.service'
 
-const MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024
-export const MAX_FILE_SIZE_LABEL = '20 MB'
+const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024
+export const MAX_FILE_SIZE_LABEL = '50 MB'
 export const ACCEPTED_EXTENSIONS = ['.xlsx', '.xls', '.csv'] as const
 
 type SpreadsheetEngine = typeof import('xlsx')

@@ -18,7 +18,7 @@ const STEPS = [
 ]
 
 export function HomePage() {
-  const { processing, error, pending, handleFile, confirmSheet, closeSheet } =
+  const { processing, error, pending, handleFile, handleCroissantFile, confirmSheet, closeSheet } =
     useDatasetImport()
 
   return (
@@ -29,7 +29,7 @@ export function HomePage() {
           Selamat datang di Dashcraft
         </h1>
         <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
-          Ubah file Excel atau CSV menjadi dashboard interaktif. Data dibaca dan diproses di
+          Ubah file Excel, CSV, atau Croissant JSON menjadi dashboard interaktif. Data dibaca dan diproses di
           browser Anda — tanpa akun dan tanpa upload ke server.
         </p>
       </div>
@@ -37,7 +37,13 @@ export function HomePage() {
       <div className="mt-8 grid gap-6 lg:grid-cols-[1.65fr_1fr]">
         <section>
           <UploadDropzone
-            onFileSelected={handleFile}
+            onFileSelected={(file) => {
+                if (file.name.endsWith('.json')) {
+                    handleCroissantFile(file)
+                } else {
+                    handleFile(file)
+                }
+            }}
             isProcessing={processing}
             error={error}
           />

@@ -87,12 +87,12 @@ export function UploadDropzone({
           </Button>
         ) : null}
         <p className="mt-4 text-xs text-muted-foreground">
-          {ACCEPTED_EXTENSIONS.join(', ')} · Maksimal {MAX_FILE_SIZE_LABEL}
+          {ACCEPTED_EXTENSIONS.join(', ')}, .json · Maksimal {MAX_FILE_SIZE_LABEL}
         </p>
         <input
           ref={inputRef}
           type="file"
-          accept={ACCEPTED_EXTENSIONS.join(',')}
+          accept={[...ACCEPTED_EXTENSIONS, '.json'].join(',')}
           className="sr-only"
           onChange={(event) => {
             handleFiles(event.target.files)
