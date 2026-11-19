@@ -1,5 +1,6 @@
 import {
   CartesianGrid,
+  Cell,
   ResponsiveContainer,
   Scatter,
   ScatterChart,
@@ -52,6 +53,8 @@ export function ScatterChartView({
   secondaryLabel,
   truncated,
   totalGroups,
+  onSelectKey,
+  selectedKeys = [],
 }: TwoMeasureViewProps) {
   return (
     <div className="px-2 pb-3">
@@ -95,7 +98,23 @@ export function ScatterChartView({
               />
             )}
           />
-          <Scatter data={points} fill={chartColor(1)} fillOpacity={0.75} />
+          <Scatter
+            isAnimationActive={false}
+            data={points}
+            fill={chartColor(1)}
+            fillOpacity={0.75}
+            onClick={onSelectKey ? ({ payload }) => {
+              if (typeof payload?.key === 'string') onSelectKey(payload.key)
+            } : undefined}
+          >
+            {points.map((point) => (
+              <Cell
+                key={point.key}
+                opacity={selectedKeys.length && !selectedKeys.includes(point.key) ? 0.25 : 1}
+                cursor={onSelectKey ? 'pointer' : undefined}
+              />
+            ))}
+          </Scatter>
         </ScatterChart>
       </ResponsiveContainer>
       <ChartTruncationNote truncated={truncated} pointCount={points.length} totalGroups={totalGroups} />

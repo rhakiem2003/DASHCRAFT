@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Database, Info, Palette, ShieldCheck } from 'lucide-react'
+import { Database, Info, KeyRound, Palette, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { StorageUnavailableNotice } from '@/components/common/StorageUnavailableNotice'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import {
   clearAllStoredData,
   getStorageCounts,
@@ -13,6 +14,7 @@ import {
 import { storageErrorMessage, toStorageError } from '@/db/storage-errors'
 import { useStorageStatus } from '@/db/useStorageStatus'
 import { useDashboardStore } from '@/state/dashboard-store'
+import { GEMINI_KEY_STORAGE } from '@/services/ai-advisor.service'
 
 export function SettingsPage() {
   const status = useStorageStatus()
@@ -25,6 +27,22 @@ export function SettingsPage() {
     [status],
   )
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [apiKey, setApiKey] = useState(() => typeof window === 'undefined' ? '' : window.sessionStorage.getItem(GEMINI_KEY_STORAGE) ?? '')
+  const [keySaved, setKeySaved] = useState(() => typeof window !== 'undefined' && Boolean(window.sessionStorage.getItem(GEMINI_KEY_STORAGE)))
+
+  function saveApiKey() {
+    const trimmed = apiKey.trim()
+    if (!trimmed) {
+      window.sessionStorage.removeItem(GEMINI_KEY_STORAGE)
+      setKeySaved(false)
+      toast.success('API key dihapus dari sesi ini')
+      return
+    }
+    window.sessionStorage.setItem(GEMINI_KEY_STORAGE, trimmed)
+    setApiKey(trimmed)
+    setKeySaved(true)
+    toast.success('API key aktif untuk sesi browser ini')
+  }
 
   async function handleClearAll() {
     try {
@@ -61,11 +79,29 @@ export function SettingsPage() {
         <section className="rounded-xl border bg-card p-5">
           <div className="flex items-start gap-3">
             <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary">
+              <KeyRound className="size-4 text-muted-foreground" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <h2 className="text-sm font-semibold">AI advisor (Gemini)</h2>
+              <p className="mt-1 text-xs text-muted-foreground">Key hanya disimpan di session browser ini dan dihapus saat sesi berakhir. Dashcraft mengirim statistik agregat serta beberapa label kategori ke Gemini hanya saat Anda menekan “Buat insight AI”; baris mentah tidak dikirim.</p>
+              <label htmlFor="gemini-api-key" className="mt-3 block text-xs font-medium">Gemini API key</label>
+              <Input id="gemini-api-key" type="password" autoComplete="off" value={apiKey} onChange={(event) => { setApiKey(event.target.value); setKeySaved(false) }} placeholder="Tempel API key Anda" className="mt-1 max-w-xl" />
+              <div className="mt-2 flex items-center gap-2">
+                <Button size="sm" onClick={saveApiKey}>{apiKey ? 'Simpan untuk sesi ini' : 'Hapus API key'}</Button>
+                <span className="text-xs text-muted-foreground">{keySaved ? 'Key tersedia pada tab ini.' : 'Auto mode tidak membutuhkan key.'}</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="rounded-xl border bg-card p-5">
+          <div className="flex items-start gap-3">
+            <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-secondary">
               <Database className="size-4 text-muted-foreground" />
             </div>
             <div className="min-w-0 flex-1">
               <h2 className="text-sm font-semibold">Penyimpanan data</h2>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+              <p className="mt-1 text-sm leading-normal text-muted-foreground">
                 Dataset dan dashboard disimpan di IndexedDB browser ini. Data tetap tersedia
                 setelah halaman dimuat ulang dan tidak dikirim ke server.
               </p>
@@ -116,7 +152,7 @@ export function SettingsPage() {
             </div>
             <div>
               <h2 className="text-sm font-semibold">Privasi</h2>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+              <p className="mt-1 text-sm leading-normal text-muted-foreground">
                 File dan isi data tidak dikirim ke server, analytics, atau API eksternal. Semua
                 parsing, agregasi, penyimpanan, dan rendering berjalan di browser Anda.
               </p>

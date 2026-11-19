@@ -4,6 +4,7 @@ import type {
   DatasetRow,
   DateGroup,
 } from '@/domain/dataset.types'
+import type { ComparisonType, KpiMetric } from '@/domain/dashboard.types'
 import { formatCompactNumber, formatDateForGroup } from '@/lib/formatters'
 import {
   distinctKey,
@@ -19,6 +20,9 @@ export interface AggregatedPoint {
   label: string
   value: number
   secondaryValue?: number
+  comparisonValue?: number
+  delta?: number
+  deltaPct?: number
 }
 
 export interface AggregateSeriesOptions {
@@ -30,6 +34,33 @@ export interface AggregateSeriesOptions {
   limit?: number
   secondaryValueField?: DatasetColumn
   secondaryAggregation?: Aggregation
+  comparisonType?: ComparisonType
+  comparisonValue?: number
+}
+
+function calculateComparison(
+  point: AggregatedPoint,
+  previousValue: number | undefined,
+  options: AggregateSeriesOptions,
+): { comparisonValue?: number; delta?: number; deltaPct?: number } {
+  const { comparisonType, comparisonValue } = options
+  if (comparisonType === 'target' && comparisonValue !== undefined) {
+    const delta = point.value - comparisonValue
+    return {
+      comparisonValue,
+      delta,
+      deltaPct: comparisonValue !== 0 ? delta / Math.abs(comparisonValue) : undefined,
+    }
+  }
+  if (comparisonType === 'period' && previousValue !== undefined) {
+    const delta = point.value - previousValue
+    return {
+      comparisonValue: previousValue,
+      delta,
+      deltaPct: previousValue !== 0 ? delta / Math.abs(previousValue) : undefined,
+    }
+  }
+  return {}
 }
 
 export interface AggregateSeriesResult {
@@ -104,6 +135,22 @@ export function computeMetric(
     default:
       return 0
   }
+}
+
+export function computeKpiMetric(
+  rows: DatasetRow[],
+  metric: KpiMetric,
+  field?: DatasetColumn,
+  secondaryField?: DatasetColumn,
+): number {
+  if (metric === 'margin') {
+    return computeMetric(rows, 'sum', field) - computeMetric(rows, 'sum', secondaryField)
+  }
+  if (metric === 'rate') {
+    const denominator = computeMetric(rows, 'sum', secondaryField)
+    return denominator === 0 ? 0 : computeMetric(rows, 'sum', field) / denominator
+  }
+  return computeMetric(rows, metric, field)
 }
 
 interface RowGroup {
@@ -189,6 +236,24 @@ export function aggregateSeries(
   const totalGroups = points.length
   const isDateSeries = categoryField.type === 'date'
   points = orderGroups(points, isDateSeries, sort)
+
+  if (options.comparisonType === 'target') {
+    points = points.map((point) => ({
+      ...point,
+      ...calculateComparison(point, undefined, options),
+    }))
+  } else if (options.comparisonType === 'period') {
+    // Compare chronologically even when the visible chart is sorted newest-first.
+    const chronological = [...points].sort((a, b) => a.key.localeCompare(b.key))
+    const previousByKey = new Map<string, number>()
+    chronological.forEach((point, index) => {
+      if (index > 0) previousByKey.set(point.key, chronological[index - 1].value)
+    })
+    points = points.map((point) => ({
+      ...point,
+      ...calculateComparison(point, previousByKey.get(point.key), options),
+    }))
+  }
 
   let truncated = false
   if (!isDateSeries && limit && limit > 0 && points.length > limit) {

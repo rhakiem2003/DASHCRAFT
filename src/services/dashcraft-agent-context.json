@@ -1,0 +1,23 @@
+{
+  "product": "Dashcraft",
+  "description": "Browser-only spreadsheet-to-dashboard builder. Data is imported from CSV/XLSX, profiled and typed, then rendered as interactive KPI cards, charts, category slicers, and date timelines.",
+  "workflow": [
+    "Import a CSV or Excel workbook and select its worksheet.",
+    "Review data health, warnings, column names, and inferred types in Data & preview.",
+    "Choose Auto for deterministic local recommendations or AI for optional advice using a user-supplied Gemini key.",
+    "Edit dashboard widgets, global filters, theme, and presentation layout in the dashboard builder.",
+    "Save dashboards locally in browser storage and export PNG, A4 PDF, CSV, Excel VBA starter, or Power BI project."
+  ],
+  "supported": {
+    "metrics": ["count", "sum", "average", "min", "max", "distinctCount", "margin", "rate"],
+    "charts": ["column", "bar", "line", "area", "pie", "combo", "scatter", "heatmap", "histogram", "table"],
+    "filterTypes": ["category", "dateRange"],
+    "columnTypes": ["text", "number", "date", "boolean", "unknown"]
+  },
+  "constraints": [
+    "Auto recommendations are deterministic and run locally without a model or network call.",
+    "AI advice is optional; raw data rows are not sent, but aggregate statistics and category labels may be sent to Google Gemini after the user clicks the AI action.",
+    "Do not invent field names, metric values, causal claims, or supported chart types.",
+    "MCP tools are read-only and do not access browser IndexedDB or control the live UI. The user must explicitly supply a summarized dataset profile to a connected MCP host."
+  ]
+}

@@ -1,28 +1,99 @@
-import { useRef } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { toast } from 'sonner'
 import { Info, LayoutDashboard, LineChart } from 'lucide-react'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { EmptyState } from '@/components/common/EmptyState'
 import { LoadingState } from '@/components/common/LoadingState'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Button } from '@/components/ui/button'
-import { DashboardToolbar } from '../components/DashboardToolbar'
 import { DashboardHeader } from '../components/DashboardHeader'
 import { DashboardVisualGrid } from '../components/DashboardVisualGrid'
-import { GlobalFilterBar } from '../components/GlobalFilterBar'
+import { BentoToolbar } from '../components/BentoToolbar'
 import { WidgetEditorPanel } from '../components/WidgetEditorPanel'
+import { WidgetCodeDialog } from '../components/WidgetCodeDialog'
+import { TimelineSlicer } from '../components/TimelineSlicer'
+import { ExcelVbaExportDialog } from '../components/ExcelVbaExportDialog'
+import { DashboardWorkspaceSidebar } from '../components/DashboardWorkspaceSidebar'
+import { canvasBackgroundTone, makeCanvasBackgroundStyle, makeDashboardThemeStyle, readDashboardThemeColors, type DashboardThemeColors } from '@/services/dashboard-theme.service'
 import { useDashboardExport } from '../hooks/useDashboardExport'
 import { useDashboardWorkspace } from '../hooks/useDashboardWorkspace'
+import { useDashboardStore } from '@/state/dashboard-store'
+import { useMediaQuery } from '@/lib/use-media-query'
+import { applyBentoPreset } from '@/services/bento.service'
+import { isAutoChartReason } from '@/services/recommendation.service'
+import type { BentoPresetId, BentoSpan, DashboardWidget } from '@/domain/dashboard.types'
 
 export function DashboardBuilderPage() {
   const workspace = useDashboardWorkspace()
+  const store = useDashboardStore()
+  const navigate = useNavigate()
+  const wideScreen = useMediaQuery('(min-width: 640px)')
+  const { dashboardId = '' } = useParams<{ dashboardId: string }>()
   const exportRef = useRef<HTMLDivElement>(null)
+  const [theme, setTheme] = useState(() => {
+    if (typeof window === 'undefined') return 'blue'
+    return window.localStorage.getItem(`dashcraft:theme:${dashboardId}`) ?? 'blue'
+  })
+  const [themeColors, setThemeColors] = useState<DashboardThemeColors>(() => {
+    return readDashboardThemeColors(dashboardId, typeof window === 'undefined' ? 'blue' : window.localStorage.getItem(`dashcraft:theme:${dashboardId}`) ?? 'blue')
+  })
+  const [timelineOpen, setTimelineOpen] = useState(false)
+  const [codeWidgetId, setCodeWidgetId] = useState<string | null>(null)
+  const [bentoEditMode, setBentoEditMode] = useState(false)
   const exportState = useDashboardExport({
     dashboard: workspace.dashboard ?? null,
     dataset: workspace.dataset ?? null,
     filteredRows: workspace.filteredRows,
     targetRef: exportRef,
   })
+  const fit = wideScreen || exportState.busy === 'pdf'
+  const stacked = fit && (!wideScreen || exportState.activePdfLayout === 'mobile')
+
+  useEffect(() => {
+    const node = exportRef.current
+    if (!node) return
+    if (wideScreen) node.dataset.fit = 'screen'
+    else delete node.dataset.fit
+  }, [wideScreen, workspace.hydrationStatus])
+
+  useEffect(() => {
+    if (!workspace.dashboard) return
+    window.localStorage.setItem(`dashcraft:theme:${workspace.dashboard.id}`, theme)
+  }, [theme, workspace.dashboard?.id])
+
+  useEffect(() => {
+    if (!workspace.dashboard) return
+    window.localStorage.setItem(`dashcraft:theme-colors:${workspace.dashboard.id}`, JSON.stringify(themeColors))
+  }, [themeColors, workspace.dashboard?.id])
+
+  // Dashboard lama menyimpan posisi terpaku (colStart/rowStart); mesin komposisi
+  // baru menghitung posisi sendiri, jadi petunjuk ukuran lama dinormalkan sekali.
+  useEffect(() => {
+    const current = workspace.dashboard
+    if (!current || current.layout?.mode !== 'bento') return
+    const legacy = current.widgets.some((widget) => widget.span?.colStart !== undefined || widget.span?.rowStart !== undefined)
+    if (!legacy) return
+    workspace.setWidgets(applyBentoPreset(workspace.orderedWidgets, current.layout?.preset ?? 'default'))
+  }, [workspace.dashboard?.id, workspace.dashboard?.layout?.mode])
+
+  // Alasan rekomendasi otomatis tidak lagi ditampilkan di kartu grafik;
+  // deskripsi bawaan lama dibersihkan sekali saat dashboard dibuka.
+  useEffect(() => {
+    const current = workspace.dashboard
+    if (!current) return
+    const stale = current.widgets.some(
+      (widget) => widget.kind === 'chart' && widget.description !== undefined && isAutoChartReason(widget.description),
+    )
+    if (!stale) return
+    workspace.setWidgets(
+      current.widgets.map((widget) =>
+        widget.kind === 'chart' && widget.description !== undefined && isAutoChartReason(widget.description)
+          ? { ...widget, description: undefined }
+          : widget,
+      ),
+    )
+  }, [workspace.dashboard?.id])
 
   if (workspace.hydrationStatus === 'loading') {
     return (
@@ -69,14 +140,84 @@ export function DashboardBuilderPage() {
   const dashboard = workspace.dashboard
   const dataset = workspace.dataset
   const { editingWidget, pendingDelete } = workspace
+  const codeWidget = dashboard.widgets.find((widget) => widget.id === codeWidgetId) ?? null
+  const customThemeStyle = theme === 'custom' ? makeDashboardThemeStyle(themeColors) : undefined
+  const canvasBackgroundStyle = makeCanvasBackgroundStyle(dashboard.background)
+  const canvasTone = canvasBackgroundTone(dashboard.background)
+  const layoutMode = dashboard.layout?.mode ?? 'flow'
+  const bentoPreset: BentoPresetId = dashboard.layout?.preset ?? 'default'
+  const dateFilters = workspace.filters.filter((filter) => filter.kind === 'dateRange')
+  const timelineActive = dateFilters.some((filter) => {
+    const range = workspace.filterState.dateRanges[filter.fieldId]
+    return Boolean(range && (range.start || range.end))
+  })
+
+  function handleLayoutModeChange(mode: 'flow' | 'bento') {
+    if (mode === 'bento') {
+      workspace.setLayout({ mode: 'bento', preset: bentoPreset })
+      workspace.setWidgets(applyBentoPreset(workspace.orderedWidgets, bentoPreset))
+    } else {
+      workspace.setLayout({ mode: 'flow' })
+      setBentoEditMode(false)
+    }
+  }
+
+  function handleCreateDashboard() {
+    const created = store.createDashboard(dataset)
+    toast.success('Dashboard dibuat', {
+      description: 'KPI dan grafik awal sudah disiapkan dari data yang sama.',
+    })
+    navigate(`/builder/${created.id}`)
+  }
+
+  function handleBentoPresetChange(preset: BentoPresetId) {
+    workspace.setLayout({ mode: 'bento', preset })
+    workspace.setWidgets(applyBentoPreset(workspace.orderedWidgets, preset))
+  }
+
+  function handleBentoReset() {
+    workspace.setLayout({ mode: 'bento', preset: 'default' })
+    workspace.setWidgets(applyBentoPreset(workspace.orderedWidgets, 'default'))
+  }
+
+  function handleBentoSpanChange(widget: DashboardWidget, span: BentoSpan) {
+    workspace.updateWidget({ ...widget, span })
+  }
 
   return (
     <PageContainer wide>
-      <div ref={exportRef}>
+      <div ref={exportRef} className="dashboard-workspace" data-theme={theme} data-canvas-tone={canvasTone === 'light' ? undefined : canvasTone} style={customThemeStyle}>
+        <DashboardWorkspaceSidebar
+          dataset={dataset}
+          dashboardName={dashboard.name}
+          rowCount={dataset.rowCount}
+          widgetCount={dashboard.widgets.length}
+          filteredRowCount={workspace.filteredRows.length}
+          hasActiveFilters={workspace.activeFilterCount > 0}
+          onRename={(name) => void workspace.renameDashboard(name)}
+          filters={workspace.filters}
+          filterState={workspace.filterState}
+          onFilterChange={workspace.updateFilters}
+          onResetFilters={workspace.resetFilters}
+          onAddFilter={workspace.addFilter}
+          theme={theme}
+          onThemeChange={setTheme}
+          themeColors={themeColors}
+          onThemeColorsChange={setThemeColors}
+          background={dashboard.background}
+          onBackgroundChange={workspace.setBackground}
+          kpiCount={workspace.kpiWidgets.length}
+          chartCount={workspace.chartWidgets.length}
+          existingCharts={workspace.chartWidgets}
+          onAddKpi={workspace.addKpi}
+          onAddChart={workspace.addChart}
+          onAddSuggestedChart={workspace.addSuggestedChart}
+        />
+        <div className="dashboard-main" style={canvasBackgroundStyle}>
         <DashboardHeader
           dashboardName={dashboard.name}
+          dashboardId={dashboard.id}
           datasetId={dataset.id}
-          sourceFileName={dataset.sourceFileName}
           rowCount={dataset.rowCount}
           widgetCount={dashboard.widgets.length}
           filteredRowCount={workspace.filteredRows.length}
@@ -88,48 +229,46 @@ export function DashboardBuilderPage() {
           exportBusy={exportState.busy}
           canExportImage={exportState.canExportImage}
           canExportCsv={exportState.canExportCsv}
-          onExport={(format) => void exportState.exportAs(format)}
+          canExportXlsx={exportState.canExportXlsx}
+          canExportPowerBi={exportState.canExportPowerBi}
+          onExport={(format, pdfLayout) => void exportState.exportAs(format, pdfLayout)}
+          layoutMode={layoutMode}
+          onLayoutModeChange={handleLayoutModeChange}
+          bentoEditMode={bentoEditMode}
+          onBentoEditModeChange={setBentoEditMode}
+          onCreateDashboard={handleCreateDashboard}
+          timelineAvailable={dateFilters.length > 0}
+          timelineOpen={timelineOpen}
+          timelineActive={timelineActive}
+          onTimelineToggle={() => setTimelineOpen((open) => !open)}
         />
 
-        <div className="mt-5" data-export-exclude>
-          <DashboardToolbar
-            kpiCount={workspace.kpiWidgets.length}
-            chartCount={workspace.chartWidgets.length}
-            dataset={dataset}
-            existingCharts={workspace.chartWidgets}
-            onAddKpi={workspace.addKpi}
-            onAddChart={workspace.addChart}
-            onAddSuggestedChart={workspace.addSuggestedChart}
-          />
-        </div>
+        <BentoToolbar
+          mode={layoutMode}
+          preset={bentoPreset}
+          onPresetChange={handleBentoPresetChange}
+          onReset={handleBentoReset}
+        />
 
-        <div className="mt-3">
-          <GlobalFilterBar
-            filters={dashboard.filters}
-            columns={dataset.columns}
-            rows={dataset.rows}
-            state={workspace.filterState}
-            onChange={workspace.updateFilters}
-            onReset={workspace.resetFilters}
-          />
-        </div>
+        {timelineOpen && dateFilters.map((filter) => (
+          <TimelineSlicer key={filter.id} filter={filter} rows={dataset.rows} state={workspace.filterState} onChange={workspace.updateFilters} />
+        ))}
 
+        <div className="dashboard-fit-content px-4 pb-4 pt-3">
         {dashboard.widgets.length === 0 ? (
-          <div className="mt-6">
-            <EmptyState
-              icon={LineChart}
-              title="Belum ada visual"
-              description="Tambahkan KPI atau grafik untuk mulai membangun dashboard dari data Anda."
-              action={
-                <div className="flex gap-2">
-                  <Button onClick={workspace.addKpi}>Tambah KPI</Button>
-                  <Button variant="outline" onClick={workspace.addChart}>
-                    Tambah grafik
-                  </Button>
-                </div>
-              }
-            />
-          </div>
+          <EmptyState
+            icon={LineChart}
+            title="Belum ada visual"
+            description="Tambahkan KPI atau grafik untuk mulai membangun dashboard dari data Anda."
+            action={
+              <div className="flex gap-2">
+                <Button onClick={workspace.addKpi}>Tambah KPI</Button>
+                <Button variant="outline" onClick={workspace.addChart}>
+                  Tambah grafik
+                </Button>
+              </div>
+            }
+          />
         ) : (
           <DashboardVisualGrid
             kpiWidgets={workspace.kpiWidgets}
@@ -137,13 +276,27 @@ export function DashboardBuilderPage() {
             columns={dataset.columns}
             rows={workspace.filteredRows}
             totalRowCount={dataset.rows.length}
+            filterState={workspace.filterState}
+            onFilterSelect={workspace.selectChartFilters}
             selectedWidgetId={workspace.selectedWidgetId}
             onSelect={workspace.openEditor}
+            onCode={setCodeWidgetId}
+            onResize={(widget, size) => workspace.updateWidget({ ...widget, layoutSize: size })}
             onDuplicate={workspace.duplicateWidget}
             onMove={workspace.moveWidget}
             onDelete={workspace.requestDelete}
+            layoutMode={layoutMode}
+            orderedWidgets={workspace.orderedWidgets}
+            bentoEditMode={bentoEditMode}
+            bentoPreset={bentoPreset}
+            onBentoWidgetsChange={workspace.setWidgets}
+            onBentoSpanChange={handleBentoSpanChange}
+            fit={fit}
+            stacked={stacked}
           />
         )}
+        </div>
+        </div>
       </div>
 
       {editingWidget ? (
@@ -153,6 +306,19 @@ export function DashboardBuilderPage() {
           rowCount={dataset.rows.length}
           onChange={workspace.updateWidget}
           onClose={workspace.closeEditor}
+          onOpenCode={() => setCodeWidgetId(editingWidget.id)}
+        />
+      ) : null}
+
+      {codeWidget ? (
+        <WidgetCodeDialog
+          key={codeWidget.id}
+          widget={codeWidget}
+          columns={dataset.columns}
+          onOpenChange={(open) => {
+            if (!open) setCodeWidgetId(null)
+          }}
+          onApply={workspace.updateWidget}
         />
       ) : null}
 
@@ -164,6 +330,14 @@ export function DashboardBuilderPage() {
         title="Hapus visual?"
         description={`“${pendingDelete?.title ?? 'Visual'}” akan dihapus dari dashboard ini.`}
         onConfirm={workspace.confirmDelete}
+      />
+
+      <ExcelVbaExportDialog
+        open={exportState.excelVbaOpen}
+        onOpenChange={exportState.setExcelVbaOpen}
+        result={exportState.excelVbaResult}
+        dashboard={dashboard}
+        dataset={dataset}
       />
     </PageContainer>
   )

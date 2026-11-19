@@ -3,17 +3,27 @@ import { ChartTruncationNote } from './ChartTruncationNote'
 import { SeriesTruncationNote } from './SeriesTruncationNote'
 import type { MatrixViewProps } from './types'
 
-const HEAT_RGB = '30, 58, 138'
-
 function heatStyle(value: number, max: number) {
   const ratio = max > 0 ? Math.max(0, value) / max : 0
+  // Ramp from the card surface toward the themed chart color so the heatmap
+  // follows the active palette instead of a fixed blue.
+  const strength = Math.round(8 + ratio * 88)
   return {
-    backgroundColor: `rgba(${HEAT_RGB}, ${0.06 + ratio * 0.84})`,
-    color: ratio > 0.5 ? '#ffffff' : '#0f172a',
+    backgroundColor: `color-mix(in srgb, var(--dashboard-chart-1, #1d4ed8) ${strength}%, var(--card, #ffffff))`,
+    color: ratio > 0.55 ? '#ffffff' : 'var(--foreground, #0f172a)',
   }
 }
 
-export function HeatmapView({ matrix, valueLabel, categoryLabel, seriesLabel }: MatrixViewProps) {
+export function HeatmapView({
+  matrix,
+  valueLabel,
+  categoryLabel,
+  seriesLabel,
+  onSelectKey,
+  onSelectSeries,
+  selectedKeys = [],
+  selectedSeries = [],
+}: MatrixViewProps) {
   let max = 0
   for (const row of matrix.rows) {
     for (const series of matrix.series) {
@@ -23,7 +33,7 @@ export function HeatmapView({ matrix, valueLabel, categoryLabel, seriesLabel }: 
 
   return (
     <div className="px-4 pb-4">
-      <div className="max-h-[300px] overflow-auto rounded-lg border">
+      <div className="chart-scroll max-h-[300px] overflow-auto rounded-lg border">
         <table className="w-full border-separate border-spacing-0.5 text-xs">
           <caption className="sr-only">
             {valueLabel} per {categoryLabel} dan {seriesLabel}
@@ -34,8 +44,18 @@ export function HeatmapView({ matrix, valueLabel, categoryLabel, seriesLabel }: 
                 {categoryLabel} / {seriesLabel}
               </th>
               {matrix.series.map((series) => (
-                <th key={series.key} className="px-2 py-2 text-right font-medium">
-                  {series.label}
+                <th key={series.key} scope="col" className="px-2 py-2 text-right font-medium">
+                  {onSelectSeries ? (
+                    <button
+                      type="button"
+                      className="w-full cursor-pointer rounded text-right focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      aria-label={`${seriesLabel}: ${series.label}`}
+                      aria-pressed={selectedSeries.includes(series.label)}
+                      onClick={() => onSelectSeries(series.label)}
+                    >
+                      {series.label}
+                    </button>
+                  ) : series.label}
                 </th>
               ))}
               <th className="px-2 py-2 text-right font-semibold text-foreground">Total</th>
@@ -45,18 +65,47 @@ export function HeatmapView({ matrix, valueLabel, categoryLabel, seriesLabel }: 
             {matrix.rows.map((row) => (
               <tr key={row.key}>
                 <th scope="row" className="px-2 py-1.5 text-left font-medium">
-                  {row.label}
+                  {onSelectKey ? (
+                    <button
+                      type="button"
+                      className="w-full cursor-pointer rounded text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      aria-label={`${categoryLabel}: ${row.label}`}
+                      aria-pressed={selectedKeys.includes(row.key)}
+                      onClick={() => onSelectKey(row.key)}
+                    >
+                      {row.label}
+                    </button>
+                  ) : row.label}
                 </th>
                 {matrix.series.map((series) => {
                   const value = row.values[series.key]
+                  const matchesSelection = (
+                    (!selectedKeys.length || selectedKeys.includes(row.key)) &&
+                    (!selectedSeries.length || selectedSeries.includes(series.label))
+                  )
                   return (
                     <td
                       key={series.key}
                       title={value === undefined ? undefined : formatNumber(value)}
-                      className="rounded px-2 py-1.5 text-right tabular-nums"
-                      style={value === undefined ? undefined : heatStyle(value, max)}
+                      className={onSelectKey && value !== undefined
+                        ? 'rounded p-0 text-right tabular-nums'
+                        : 'rounded px-2 py-1.5 text-right tabular-nums'}
+                      style={value === undefined ? undefined : {
+                        ...heatStyle(value, max),
+                        opacity: matchesSelection ? 1 : 0.25,
+                      }}
                     >
-                      {value === undefined ? '–' : formatCompactNumber(value)}
+                      {value === undefined ? '–' : onSelectKey ? (
+                        <button
+                          type="button"
+                          className="w-full cursor-pointer rounded px-2 py-1.5 text-right focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                          aria-label={`${categoryLabel}: ${row.label}, ${seriesLabel}: ${series.label}, ${valueLabel}: ${formatNumber(value)}`}
+                          aria-pressed={Boolean(selectedKeys.length || selectedSeries.length) && matchesSelection}
+                          onClick={() => onSelectKey(row.key, series.label)}
+                        >
+                          {formatCompactNumber(value)}
+                        </button>
+                      ) : formatCompactNumber(value)}
                     </td>
                   )
                 })}

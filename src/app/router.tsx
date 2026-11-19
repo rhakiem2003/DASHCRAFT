@@ -14,6 +14,11 @@ const DashboardBuilderPage = lazy(() =>
     default: module.DashboardBuilderPage,
   })),
 )
+const DashboardInsightPage = lazy(() =>
+  import('@/features/dashboard/pages/DashboardInsightPage').then((module) => ({
+    default: module.DashboardInsightPage,
+  })),
+)
 const DashboardsPage = lazy(() =>
   import('@/features/dashboards/pages/DashboardsPage').then((module) => ({
     default: module.DashboardsPage,
@@ -33,6 +38,7 @@ export function AppRouter() {
           <Route index element={<HomePage />} />
           <Route path="data-preview/:datasetId" element={<DataPreviewPage />} />
           <Route path="builder/:dashboardId" element={<DashboardBuilderPage />} />
+          <Route path="insight/:dashboardId" element={<DashboardInsightPage />} />
           <Route path="dashboards" element={<DashboardsPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="*" element={<NotFoundPage />} />

@@ -1,28 +1,68 @@
 import type { Aggregation, ChartType, DateGroup } from './dataset.types'
 import type { DashboardFilterConfig } from './filter.types'
 
+export interface WidgetCardStyle {
+  /** Card background color (hex). Omitted = follow the dashboard theme. */
+  background?: string
+  /** Accent color (hex) driving this card's single-color charts and KPI chip. */
+  accent?: string
+}
+
+/** Bento cell span on the shared 12-column grid. w=columns, h=rows. */
+export interface BentoSpan {
+  w: number
+  h: number
+  /** Optional pinned placement (1-based) used by layout presets for the hero card. */
+  colStart?: number
+  rowStart?: number
+}
+
+export type BentoPresetId = 'default' | 'besar-kiri' | 'besar-kanan' | 'besar-atas'
+
+export interface DashboardLayout {
+  mode: 'flow' | 'bento'
+  preset?: BentoPresetId
+}
+
 export interface BaseWidgetConfig {
   id: string
   title: string
   visible: boolean
   order: number
   description?: string
+  cardStyle?: WidgetCardStyle
+  /** Bento grid span; only used when the dashboard layout mode is 'bento'. */
+  span?: BentoSpan
 }
 
-export type NumberFormat = 'default' | 'integer' | 'decimal' | 'compact'
+export type NumberFormat = 'default' | 'integer' | 'decimal' | 'compact' | 'percent'
+export type KpiMetric = Aggregation | 'margin' | 'rate'
 
 export interface KpiWidgetConfig extends BaseWidgetConfig {
   kind: 'kpi'
-  metric: Aggregation
+  metric: KpiMetric
   fieldId?: string
+  secondaryFieldId?: string
   numberFormat: NumberFormat
+  comparisonType?: ComparisonType
+  comparisonValue?: number
+  comparisonFieldId?: string
+  comparisonValueA?: string
+  comparisonValueB?: string
+  comparisonDateGroup?: DateGroup
 }
 
 export type ChartSort = 'ascending' | 'descending' | 'none'
 export type StackMode = 'clustered' | 'stacked'
+export type ChartLayoutSize = 'small' | 'medium' | 'large' | 'wide' | 'tall'
+
+export type ComparisonType = 'none' | 'period' | 'category' | 'segment' | 'target'
+
+export type ChartColorMode = 'single' | 'category'
 
 export interface ChartSpec {
   chartType: ChartType
+  colorMode?: ChartColorMode
   categoryFieldId?: string
   valueFieldId?: string
   aggregation: Aggregation
@@ -33,13 +73,26 @@ export interface ChartSpec {
   stackMode?: StackMode
   secondaryValueFieldId?: string
   secondaryAggregation?: Aggregation
+  comparisonType?: ComparisonType
+  comparisonValue?: number
+  comparisonFieldId?: string
+  comparisonValueA?: string
+  comparisonValueB?: string
 }
 
 export interface ChartWidgetConfig extends BaseWidgetConfig, ChartSpec {
   kind: 'chart'
+  /** Width and height preset used by the responsive dashboard mosaic. */
+  layoutSize?: ChartLayoutSize
 }
 
 export type DashboardWidget = KpiWidgetConfig | ChartWidgetConfig
+
+export type DashboardBackground =
+  | { kind: 'theme' }
+  | { kind: 'solid'; color: string }
+  | { kind: 'gradient'; from: string; to: string; angle: number }
+  | { kind: 'image'; dataUrl: string }
 
 export interface Dashboard {
   id: string
@@ -49,6 +102,8 @@ export interface Dashboard {
   updatedAt: string
   widgets: DashboardWidget[]
   filters: DashboardFilterConfig[]
+  background?: DashboardBackground
+  layout?: DashboardLayout
 }
 
 export interface ChartRecommendation extends ChartSpec {

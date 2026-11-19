@@ -2,6 +2,7 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
+  Cell,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -23,8 +24,11 @@ export function ColumnChartView({
   valueLabel,
   truncated,
   totalGroups,
+  onSelectKey,
+  selectedKeys = [],
   gapless = false,
-}: ChartViewProps & { gapless?: boolean }) {
+  colorByCategory = false,
+}: ChartViewProps & { gapless?: boolean; colorByCategory?: boolean }) {
   return (
     <div className="px-2 pb-3">
       <ResponsiveContainer width="100%" height={280}>
@@ -53,11 +57,24 @@ export function ColumnChartView({
             cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
           />
           <Bar
+            isAnimationActive={false}
             dataKey="value"
             name={valueLabel}
             fill={chartColor(0)}
             radius={gapless ? [2, 2, 0, 0] : [4, 4, 0, 0]}
-          />
+            onClick={onSelectKey ? ({ payload }) => {
+              if (typeof payload?.key === 'string') onSelectKey(payload.key)
+            } : undefined}
+          >
+            {points.map((point, index) => (
+              <Cell
+                key={point.key}
+                fill={chartColor(colorByCategory ? index : 0)}
+                opacity={selectedKeys.length && !selectedKeys.includes(point.key) ? 0.25 : 1}
+                cursor={onSelectKey ? 'pointer' : undefined}
+              />
+            ))}
+          </Bar>
         </BarChart>
       </ResponsiveContainer>
       <ChartTruncationNote

@@ -8,6 +8,8 @@ export interface ChartViewProps {
   valueLabel: string
   totalGroups: number
   truncated: boolean
+  onSelectKey?: (key: string) => void
+  selectedKeys?: string[]
 }
 
 export interface ChartTableProps extends ChartViewProps {
@@ -23,6 +25,10 @@ export interface MatrixViewProps {
   valueLabel: string
   categoryLabel: string
   seriesLabel: string
+  onSelectKey?: (key: string, seriesLabel?: string) => void
+  onSelectSeries?: (seriesLabel: string) => void
+  selectedKeys?: string[]
+  selectedSeries?: string[]
 }
 
 export type SeriesChartKind = 'column' | 'bar' | 'line' | 'area'

@@ -2,7 +2,8 @@ import type { jsPDF } from 'jspdf'
 import type { DatasetColumn, DatasetRow } from '@/domain/dataset.types'
 import { toNumber } from '@/lib/value-utils'
 
-export type ExportFormat = 'png' | 'pdf' | 'csv'
+export type ExportFormat = 'png' | 'pdf' | 'csv' | 'xlsx' | 'xlsm' | 'excel-vba' | 'pbip'
+export type PdfLayout = 'desktop' | 'mobile'
 
 function pad2(value: number): string {
   return String(value).padStart(2, '0')
@@ -75,15 +76,52 @@ export function downloadCsv(csv: string, fileName: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
+const SVG_COLOR_ATTRS = ['fill', 'stroke', 'stop-color', 'color', 'flood-color'] as const
+
+/**
+ * Chart marks reference theme colors as `var(--dashboard-chart-N, …)` in SVG
+ * presentation attributes. When the node is serialized for capture those custom
+ * properties are out of scope, so resolve each one to its computed value first
+ * and restore the originals afterwards.
+ */
+function inlineResolvedThemeColors(root: HTMLElement): () => void {
+  const restore: Array<() => void> = []
+  const marks = root.querySelectorAll('path, rect, circle, line, polyline, polygon, ellipse, text, tspan, stop')
+  for (const mark of Array.from(marks)) {
+    for (const attr of SVG_COLOR_ATTRS) {
+      const raw = mark.getAttribute(attr)
+      if (!raw || !raw.includes('var(')) continue
+      const resolved = window.getComputedStyle(mark).getPropertyValue(attr)
+      if (!resolved) continue
+      mark.setAttribute(attr, resolved)
+      restore.push(() => mark.setAttribute(attr, raw))
+    }
+  }
+  return () => {
+    for (const undo of restore) undo()
+  }
+}
+
 export async function captureNodeAsPng(node: HTMLElement): Promise<string> {
   const { toPng } = await import('html-to-image')
-  return toPng(node, {
-    pixelRatio: 2,
-    backgroundColor: '#f8fafc',
-    cacheBust: true,
-    filter: (child) =>
-      !(child instanceof HTMLElement && child.dataset.exportExclude !== undefined),
-  })
+  const restoreColors = inlineResolvedThemeColors(node)
+  try {
+    const capture = toPng(node, {
+      pixelRatio: 2,
+      backgroundColor: '#f8fafc',
+      cacheBust: true,
+      skipFonts: true,
+      filter: (child) =>
+        !(child instanceof HTMLElement && child.dataset.exportExclude !== undefined),
+    })
+    // A stalled rasterizer must surface as an error, not an endless spinner.
+    const guard = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Capture timed out')), 25000),
+    )
+    return await Promise.race([capture, guard])
+  } finally {
+    restoreColors()
+  }
 }
 
 function downloadDataUrl(dataUrl: string, fileName: string): void {
@@ -108,33 +146,18 @@ export async function createDashboardPdf(
   dataUrl: string,
   width: number,
   height: number,
+  layout: PdfLayout = 'desktop',
 ): Promise<jsPDF> {
   const { jsPDF: JsPdf } = await import('jspdf')
   // Without compress, jsPDF embeds the capture as raw RGB — a 2194x2384 dashboard
   // becomes a 15 MB file instead of ~200 KB.
-  const pdf = new JsPdf({ orientation: 'landscape', unit: 'mm', format: 'a4', compress: true })
+  const pdf = new JsPdf({ orientation: layout === 'mobile' ? 'portrait' : 'landscape', unit: 'mm', format: 'a4', compress: true })
   const pageWidth = pdf.internal.pageSize.getWidth()
   const pageHeight = pdf.internal.pageSize.getHeight()
-  const margin = 10
-  const contentWidth = pageWidth - margin * 2
-  const contentHeight = pageHeight - margin * 2
-  const imageHeight = contentWidth * (height / width)
-  if (!(width > 0) || !(height > 0) || !Number.isFinite(imageHeight)) {
+  if (!(width > 0) || !(height > 0) || !Number.isFinite(width / height)) {
     throw new Error('Ukuran gambar dashboard tidak valid.')
   }
-  const pageCount = Math.max(1, Math.ceil(imageHeight / contentHeight))
-
-  for (let page = 0; page < pageCount; page += 1) {
-    if (page > 0) pdf.addPage()
-    pdf.addImage(
-      dataUrl,
-      'PNG',
-      margin,
-      margin - page * contentHeight,
-      contentWidth,
-      imageHeight,
-    )
-  }
+  pdf.addImage(dataUrl, 'PNG', 0, 0, pageWidth, pageHeight)
 
   return pdf
 }
@@ -142,9 +165,10 @@ export async function createDashboardPdf(
 export async function downloadPdfFromImage(
   dataUrl: string,
   fileName: string,
+  layout: PdfLayout = 'desktop',
 ): Promise<void> {
   const { width, height } = await loadImageSize(dataUrl)
-  const pdf = await createDashboardPdf(dataUrl, width, height)
+  const pdf = await createDashboardPdf(dataUrl, width, height, layout)
   pdf.save(fileName)
 }
 
@@ -155,4 +179,14 @@ export function downloadPngDataUrl(dataUrl: string, fileName: string): void {
 export async function waitForVisuals(): Promise<void> {
   await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
   await new Promise((resolve) => setTimeout(resolve, 300))
+}
+export function downloadBlob(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 0)
 }

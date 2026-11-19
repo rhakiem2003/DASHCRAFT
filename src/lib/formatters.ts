@@ -8,6 +8,10 @@ const compactFormatter = new Intl.NumberFormat('id-ID', {
   notation: 'compact',
   maximumFractionDigits: 1,
 })
+const percentFormatter = new Intl.NumberFormat('id-ID', {
+  style: 'percent',
+  maximumFractionDigits: 2,
+})
 const yearFormatter = new Intl.DateTimeFormat('id-ID', { year: 'numeric' })
 const monthFormatter = new Intl.DateTimeFormat('id-ID', { month: 'short', year: 'numeric' })
 const dayGroupFormatter = new Intl.DateTimeFormat('id-ID', {
@@ -30,6 +34,8 @@ export function formatNumber(value: number, format: NumberFormat = 'default'): s
       return numberFormatter.format(value)
     case 'compact':
       return compactFormatter.format(value)
+    case 'percent':
+      return percentFormatter.format(value)
     case 'default':
     default:
       return numberFormatter.format(value)

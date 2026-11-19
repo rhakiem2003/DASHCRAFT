@@ -8,8 +8,8 @@ import {
   type ReactNode,
 } from 'react'
 import type { ColumnType, Dataset } from '@/domain/dataset.types'
-import type { Dashboard, DashboardWidget } from '@/domain/dashboard.types'
-import { EMPTY_FILTER_STATE, type ActiveFilterState } from '@/domain/filter.types'
+import type { Dashboard, DashboardBackground, DashboardLayout, DashboardWidget } from '@/domain/dashboard.types'
+import { EMPTY_FILTER_STATE, type ActiveFilterState, type DashboardFilterConfig } from '@/domain/filter.types'
 import { refreshLabelWarnings, withColumnType } from '@/services/data-profiler.service'
 import {
   createDashboardFromDataset,
@@ -31,7 +31,12 @@ interface DashboardStoreValue {
     displayName: string,
   ) => Dataset | null
   createDashboard: (dataset: Dataset) => Dashboard
+  createDashboardWith: (dashboard: Dashboard) => Dashboard
+  setDashboardLayout: (dashboardId: string, layout: DashboardLayout | undefined) => void
+  setDashboardWidgets: (dashboardId: string, widgets: DashboardWidget[]) => void
   updateWidget: (dashboardId: string, widget: DashboardWidget) => void
+  setDashboardFilters: (dashboardId: string, filters: DashboardFilterConfig[]) => void
+  setDashboardBackground: (dashboardId: string, background: DashboardBackground | undefined) => void
   addWidget: (dashboardId: string, widget: DashboardWidget) => void
   removeWidget: (dashboardId: string, widgetId: string) => void
   duplicateWidget: (dashboardId: string, widgetId: string) => DashboardWidget | null
@@ -153,6 +158,34 @@ export function DashboardStoreProvider({ children }: { children: ReactNode }) {
     return dashboard
   }, [])
 
+  const createDashboardWith = useCallback((dashboard: Dashboard): Dashboard => {
+    setDashboards((previous) => [dashboard, ...previous])
+    setFilterStates((previous) => ({ ...previous, [dashboard.id]: EMPTY_FILTER_STATE }))
+    setDirtyIds((previous) => ({ ...previous, [dashboard.id]: true }))
+    revisionsRef.current[dashboard.id] = 0
+    return dashboard
+  }, [])
+
+  const setDashboardLayout = useCallback((dashboardId: string, layout: DashboardLayout | undefined) => {
+    bumpRevision(dashboardId)
+    setDashboards((previous) => previous.map((dashboard) => {
+      if (dashboard.id !== dashboardId) return dashboard
+      const next = { ...dashboard, updatedAt: new Date().toISOString() }
+      if (layout) next.layout = layout
+      else delete next.layout
+      return next
+    }))
+    setDirtyIds((previous) => ({ ...previous, [dashboardId]: true }))
+  }, [])
+
+  const setDashboardWidgets = useCallback((dashboardId: string, widgets: DashboardWidget[]) => {
+    bumpRevision(dashboardId)
+    setDashboards((previous) => previous.map((dashboard) => dashboard.id === dashboardId
+      ? { ...dashboard, widgets: reindexWidgets(widgets), updatedAt: new Date().toISOString() }
+      : dashboard))
+    setDirtyIds((previous) => ({ ...previous, [dashboardId]: true }))
+  }, [])
+
   const updateWidget = useCallback((dashboardId: string, widget: DashboardWidget) => {
     bumpRevision(dashboardId)
     setDashboards((previous) =>
@@ -165,6 +198,26 @@ export function DashboardStoreProvider({ children }: { children: ReactNode }) {
         }
       }),
     )
+    setDirtyIds((previous) => ({ ...previous, [dashboardId]: true }))
+  }, [])
+
+  const setDashboardFilters = useCallback((dashboardId: string, filters: DashboardFilterConfig[]) => {
+    bumpRevision(dashboardId)
+    setDashboards((previous) => previous.map((dashboard) => dashboard.id === dashboardId
+      ? { ...dashboard, filters, updatedAt: new Date().toISOString() }
+      : dashboard))
+    setDirtyIds((previous) => ({ ...previous, [dashboardId]: true }))
+  }, [])
+
+  const setDashboardBackground = useCallback((dashboardId: string, background: DashboardBackground | undefined) => {
+    bumpRevision(dashboardId)
+    setDashboards((previous) => previous.map((dashboard) => {
+      if (dashboard.id !== dashboardId) return dashboard
+      const next = { ...dashboard, updatedAt: new Date().toISOString() }
+      if (background) next.background = background
+      else delete next.background
+      return next
+    }))
     setDirtyIds((previous) => ({ ...previous, [dashboardId]: true }))
   }, [])
 
@@ -342,7 +395,12 @@ export function DashboardStoreProvider({ children }: { children: ReactNode }) {
       updateColumnType,
       updateColumnDisplayName,
       createDashboard,
+      createDashboardWith,
+      setDashboardLayout,
+      setDashboardWidgets,
       updateWidget,
+      setDashboardFilters,
+      setDashboardBackground,
       addWidget,
       removeWidget,
       duplicateWidget,
@@ -368,7 +426,12 @@ export function DashboardStoreProvider({ children }: { children: ReactNode }) {
       updateColumnType,
       updateColumnDisplayName,
       createDashboard,
+      createDashboardWith,
+      setDashboardLayout,
+      setDashboardWidgets,
       updateWidget,
+      setDashboardFilters,
+      setDashboardBackground,
       addWidget,
       removeWidget,
       duplicateWidget,

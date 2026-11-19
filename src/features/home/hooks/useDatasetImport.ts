@@ -1,25 +1,26 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import type { WorkBook } from 'xlsx'
 import { useDashboardStore } from '@/state/dashboard-store'
 import { datasetRepository } from '@/db/repositories/dataset.repository'
 import { storageErrorMessage, toStorageError } from '@/db/storage-errors'
-import type { SourceFileType } from '@/domain/dataset.types'
-import {
-  ImportError,
-  buildDataset,
-  listSheets,
-  parseWorkbook,
-  validateFile,
-} from '@/services/file-import.service'
+import type { LinkedFileHandle, SourceFileType } from '@/domain/dataset.types'
+import { ImportError, buildTableDataset, validateFile } from '@/services/file-import.service'
+import { extractTableCandidates, type TableCandidate } from '@/services/table-extraction.service'
 import { parseCroissantMetadata, selectBestDistribution } from '@/services/croissant.service'
 
 export interface PendingImport {
   file: File
-  workbook: WorkBook
-  sheets: string[]
   fileType: SourceFileType
+  candidates: TableCandidate[]
+  handle?: LinkedFileHandle
+}
+
+export interface PasswordPending {
+  file: File
+  fileType: SourceFileType
+  error: string | null
+  handle?: LinkedFileHandle
 }
 
 export function checkLargeFile(file: File) {
@@ -41,104 +42,116 @@ export function useDatasetImport() {
   const [processing, setProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState<PendingImport | null>(null)
+  const [passwordPending, setPasswordPending] = useState<PasswordPending | null>(null)
 
   async function finalizeImport(
     file: File,
-    workbook: WorkBook,
     fileType: SourceFileType,
-    sheetName: string | undefined,
+    candidate: TableCandidate,
+    columns: string[],
+    handle?: LinkedFileHandle,
   ) {
-    const dataset = await buildDataset({
-      workbook,
+    const dataset = await buildTableDataset({
       fileName: file.name,
       fileType,
-      sheetName: fileType === 'csv' ? undefined : sheetName,
+      tableTitle: candidate.title,
+      columns,
+      rows: candidate.rows,
     })
+    if (handle) dataset.sourceHandle = handle
     addDataset(dataset)
     void datasetRepository.save(dataset).catch((cause) => {
-      const error = toStorageError(cause)
-      toast.warning('Dataset tidak tersimpan permanen', {
-        description: storageErrorMessage(error),
-      })
+      const storageError = toStorageError(cause)
+      toast.warning('Dataset tidak tersimpan permanen', { description: storageErrorMessage(storageError) })
     })
     setError(null)
-    toast.success('File berhasil dibaca', {
-      description: `${dataset.rowCount} baris · ${dataset.columns.length} kolom.`,
+    toast.success('Tabel diimpor', {
+      description: `${dataset.rowCount} baris · ${dataset.columns.length} kolom.${handle ? ' File sumber tertaut untuk perbaruan satu klik.' : ''}`,
     })
     navigate(`/data-preview/${dataset.id}`)
   }
 
-async function handleCroissantFile(file: File) {
-    setError(null)
-    setProcessing(true)
+  async function runExtraction(file: File, fileType: SourceFileType, password?: string, handle?: LinkedFileHandle) {
     try {
-      const text = await file.text()
-      const croissant = parseCroissantMetadata(text)
-      const bestDist = selectBestDistribution(croissant.distributions)
-      if (!bestDist) {
-        throw new ImportError('no-sheets', 'Tidak ada file data yang ditemukan dalam metadata Croissant.')
+      let candidates: TableCandidate[]
+      try {
+        candidates = await extractTableCandidates(file, fileType, password)
+      } catch (caught) {
+        // Preserve support for Croissant JSON files that point at a separate data file.
+        if (fileType !== 'json' || !(caught instanceof ImportError && caught.code === 'no-rows')) throw caught
+        const croissant = parseCroissantMetadata(await file.text())
+        const distribution = selectBestDistribution(croissant.distributions)
+        if (!distribution?.contentUrl) throw caught
+        if (!/^https?:\/\//i.test(distribution.contentUrl)) {
+          throw new ImportError('corrupted-file', `The Croissant data URL "${distribution.contentUrl}" requires internet access.`)
+        }
+        const response = await fetch(distribution.contentUrl)
+        if (!response.ok) throw new Error('Could not download the data file referenced by this Croissant JSON.')
+        const blob = await response.blob()
+        const dataFile = new File([blob], distribution.id || 'dataset.csv', { type: distribution.encodingFormat || 'text/csv' })
+        const dataType = validateFile(dataFile)
+        candidates = await extractTableCandidates(dataFile, dataType)
+        setPending({ file: dataFile, fileType: dataType, candidates })
+        setPasswordPending(null)
+        return
       }
-
-      if (bestDist.contentUrl.startsWith('http://') || bestDist.contentUrl.startsWith('https://')) {
-        const res = await fetch(bestDist.contentUrl)
-        if (!res.ok) throw new Error('Gagal mengunduh file data dari URL distribusi.')
-        const blob = await res.blob()
-        const dataFile = new File([blob], bestDist.id || 'dataset.csv', {
-            type: bestDist.encodingFormat || 'text/csv'
-        })
-        checkLargeFile(dataFile)
-        await handleFile(dataFile)
-      } else {
-        throw new ImportError('corrupted-file', `URL distribusi "${bestDist.contentUrl}" memerlukan akses internet.`)
+      setPending({ file, fileType, candidates, handle })
+      setPasswordPending(null)
+    } catch (caught) {
+      if (caught instanceof ImportError && caught.code === 'password-required') {
+        setPasswordPending({ file, fileType, error: null, handle })
+        return
       }
-    } catch (caught: any) {
-      const message = caught?.message || 'Gagal memproses metadata Croissant.'
-      setError(message)
-      toast.error('Gagal import Croissant', { description: message })
-      setProcessing(false)
+      if (caught instanceof ImportError && (caught.code === 'wrong-password' || caught.code === 'unsupported-encryption')) {
+        setPasswordPending((current) => current
+          ? { ...current, error: caught.message }
+          : { file, fileType, error: caught.message, handle })
+        return
+      }
+      throw caught
     }
   }
 
-  async function handleFile(file: File) {
+  async function handleFile(file: File, handle?: LinkedFileHandle) {
     checkLargeFile(file)
     setError(null)
     setProcessing(true)
     try {
       const fileType = validateFile(file)
-      const workbook = await parseWorkbook(file)
-      const sheets = listSheets(workbook)
-
-      if (fileType !== 'csv' && sheets.length > 1) {
-        setPending({ file, workbook, sheets, fileType })
-        return
-      }
-
-      await finalizeImport(file, workbook, fileType, sheets[0])
+      await runExtraction(file, fileType, undefined, handle)
     } catch (caught) {
-      const message =
-        caught instanceof ImportError
-          ? caught.message
-          : 'Terjadi kesalahan saat membaca file. Coba file lain.'
+      const message = caught instanceof Error ? caught.message : 'File tidak dapat dibaca. Coba file lain.'
       setError(message)
-      toast.error('File gagal dibaca', { description: message })
+      toast.error('File tidak dapat dibaca', { description: message })
     } finally {
       setProcessing(false)
     }
   }
 
-  async function confirmSheet(sheetName: string) {
+  async function submitPassword(password: string) {
+    if (!passwordPending || !password) return
+    const { file, fileType, handle } = passwordPending
+    setProcessing(true)
+    try {
+      await runExtraction(file, fileType, password, handle)
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : 'File tidak dapat dibuka dengan password ini.'
+      setPasswordPending((current) => current ? { ...current, error: message } : current)
+    } finally {
+      setProcessing(false)
+    }
+  }
+
+  async function confirmTable(candidate: TableCandidate, columns: string[]) {
     if (!pending) return
-    const { file, workbook, fileType } = pending
+    const { file, fileType, handle } = pending
     setPending(null)
     try {
-      await finalizeImport(file, workbook, fileType, sheetName)
+      await finalizeImport(file, fileType, candidate, columns, handle)
     } catch (caught) {
-      const message =
-        caught instanceof ImportError
-          ? caught.message
-          : 'Worksheet tidak dapat diproses. Coba sheet lain.'
+      const message = caught instanceof Error ? caught.message : 'Tabel yang dipilih tidak dapat diimpor.'
       setError(message)
-      toast.error('Worksheet gagal diproses', { description: message })
+      toast.error('Impor tabel gagal', { description: message })
     }
   }
 
@@ -146,9 +159,11 @@ async function handleCroissantFile(file: File) {
     processing,
     error,
     pending,
+    passwordPending,
     handleFile,
-    handleCroissantFile,
-    confirmSheet,
-    closeSheet: () => setPending(null),
+    submitPassword,
+    cancelPassword: () => setPasswordPending(null),
+    confirmTable,
+    closeTable: () => setPending(null),
   }
 }

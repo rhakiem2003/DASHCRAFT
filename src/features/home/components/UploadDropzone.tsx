@@ -1,15 +1,18 @@
 import { useRef, useState } from 'react'
-import { FileSpreadsheet, Loader2, UploadCloud } from 'lucide-react'
+import { FileSpreadsheet, Loader2, LockKeyhole, UploadCloud } from 'lucide-react'
+import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import type { LinkedFileHandle } from '@/domain/dataset.types'
 import { ACCEPTED_EXTENSIONS, MAX_FILE_SIZE_LABEL } from '@/services/file-import.service'
+import { isFileLinkSupported, pickLinkedFile, readLinkedFile } from '@/services/linked-data.service'
 
 export function UploadDropzone({
   onFileSelected,
   isProcessing,
   error,
 }: {
-  onFileSelected: (file: File) => void
+  onFileSelected: (file: File, handle?: LinkedFileHandle) => void
   isProcessing: boolean
   error: string | null
 }) {
@@ -21,17 +24,34 @@ export function UploadDropzone({
     onFileSelected(files[0])
   }
 
+  async function openFilePicker() {
+    if (isProcessing) return
+    if (!isFileLinkSupported()) {
+      inputRef.current?.click()
+      return
+    }
+    try {
+      const handle = await pickLinkedFile()
+      if (!handle) return
+      const file = await readLinkedFile(handle)
+      onFileSelected(file, handle)
+    } catch (caught) {
+      const message = caught instanceof Error ? caught.message : 'File tidak dapat dibuka.'
+      toast.error('File tidak dapat dibuka', { description: message })
+    }
+  }
+
   return (
     <div>
       <div
         role="button"
         tabIndex={0}
-        aria-label="Unggah file Excel atau CSV"
-        onClick={() => inputRef.current?.click()}
+        aria-label="Unggah file data"
+        onClick={() => void openFilePicker()}
         onKeyDown={(event) => {
           if (event.key === 'Enter' || event.key === ' ') {
             event.preventDefault()
-            inputRef.current?.click()
+            void openFilePicker()
           }
         }}
         onDragEnter={(event) => {
@@ -79,7 +99,7 @@ export function UploadDropzone({
             className="mt-5"
             onClick={(event) => {
               event.stopPropagation()
-              inputRef.current?.click()
+              void openFilePicker()
             }}
           >
             <FileSpreadsheet className="size-4" />
@@ -87,12 +107,21 @@ export function UploadDropzone({
           </Button>
         ) : null}
         <p className="mt-4 text-xs text-muted-foreground">
-          {ACCEPTED_EXTENSIONS.join(', ')}, .json · Maksimal {MAX_FILE_SIZE_LABEL}
+          {ACCEPTED_EXTENSIONS.join(', ')} · Maksimal {MAX_FILE_SIZE_LABEL}
         </p>
+        <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
+          <LockKeyhole className="size-3" />
+          File Excel & PDF berpassword didukung — password diminta saat dibuka.
+        </p>
+        {isFileLinkSupported() ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            File yang dipilih otomatis tertaut — perbarui data nanti cukup satu klik, tanpa impor ulang.
+          </p>
+        ) : null}
         <input
           ref={inputRef}
           type="file"
-          accept={[...ACCEPTED_EXTENSIONS, '.json'].join(',')}
+          accept={ACCEPTED_EXTENSIONS.join(',')}
           className="sr-only"
           onChange={(event) => {
             handleFiles(event.target.files)

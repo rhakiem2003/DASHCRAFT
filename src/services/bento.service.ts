@@ -1,0 +1,152 @@
+import type { BentoPresetId, BentoSpan, DashboardWidget } from '@/domain/dashboard.types'
+
+export const BENTO_COLUMNS = 12
+export const BENTO_CELL = 104
+export const BENTO_GAP = 16
+export const BENTO_MAX_H = 4
+const BENTO_HEADER = 60
+const BENTO_DESC = 34
+
+export const BENTO_PRESET_OPTIONS: Array<{ id: BentoPresetId; label: string; hint: string }> = [
+  { id: 'default', label: 'Default', hint: 'KPI rata di atas, grafik berpasangan seimbang di bawah' },
+  { id: 'besar-kiri', label: 'Besar Kiri', hint: 'Grafik utama besar di kiri, grafik pendamping di kanan, tinggi sama' },
+  { id: 'besar-kanan', label: 'Besar Kanan', hint: 'Grafik utama besar di kanan, grafik pendamping di kiri, tinggi sama' },
+  { id: 'besar-atas', label: 'Besar Atas', hint: 'Grafik utama lebar penuh di atas, KPI dan grafik lain di bawah' },
+]
+
+export function defaultSpanFor(widget: DashboardWidget): BentoSpan {
+  return widget.kind === 'kpi' ? { w: 3, h: 1 } : { w: 6, h: 3 }
+}
+
+/** Peran kartu dalam komposisi preset: hero, pendamping, atau berpasangan. */
+export function presetSpanFor(kind: 'kpi' | 'chart', chartIndex: number, preset: BentoPresetId): BentoSpan {
+  if (kind === 'kpi') return { w: 3, h: 1 }
+  if (preset === 'besar-atas' && chartIndex === 0) return { w: 12, h: 3 }
+  if ((preset === 'besar-kiri' || preset === 'besar-kanan') && chartIndex === 0) return { w: 8, h: 3 }
+  if ((preset === 'besar-kiri' || preset === 'besar-kanan') && chartIndex === 1) return { w: 4, h: 3 }
+  return { w: 6, h: 3 }
+}
+
+export function clampSpan(span: BentoSpan): BentoSpan {
+  const w = Math.min(BENTO_COLUMNS, Math.max(1, Math.round(span.w)))
+  const h = Math.min(BENTO_MAX_H, Math.max(1, Math.round(span.h)))
+  const next: BentoSpan = { w, h }
+  if (span.colStart !== undefined) {
+    const colStart = Math.min(BENTO_COLUMNS - w + 1, Math.max(1, Math.round(span.colStart)))
+    next.colStart = colStart
+  }
+  if (span.rowStart !== undefined) next.rowStart = Math.max(1, Math.round(span.rowStart))
+  return next
+}
+
+export function sanitizeBentoSpan(value: unknown): BentoSpan | undefined {
+  if (typeof value !== 'object' || value === null) return undefined
+  const record = value as Record<string, unknown>
+  if (typeof record.w !== 'number' || typeof record.h !== 'number') return undefined
+  if (!Number.isFinite(record.w) || !Number.isFinite(record.h)) return undefined
+  const span: BentoSpan = { w: record.w, h: record.h }
+  if (typeof record.colStart === 'number' && Number.isFinite(record.colStart)) span.colStart = record.colStart
+  if (typeof record.rowStart === 'number' && Number.isFinite(record.rowStart)) span.rowStart = record.rowStart
+  return clampSpan(span)
+}
+
+/** Petunjuk ukuran dari pengguna/AI; posisi selalu dihitung ulang oleh composeBentoLayout. */
+export function effectiveSpan(widget: DashboardWidget): BentoSpan {
+  return sanitizeBentoSpan(widget.span) ?? defaultSpanFor(widget)
+}
+
+/** Tinggi piksel area grafik agar pas dengan span baris kartu bento. */
+export function bentoChartHeight(span: BentoSpan, hasDescription: boolean): number {
+  const total = span.h * BENTO_CELL + (span.h - 1) * BENTO_GAP
+  return Math.max(120, total - BENTO_HEADER - (hasDescription ? BENTO_DESC : 0) - 8)
+}
+
+export interface BentoPlacement {
+  w: number
+  h: number
+  colStart: number
+  rowStart: number
+}
+
+/**
+ * Menyusun widget menjadi baris-baris rapi ala template dashboard:
+ * setiap baris terisi penuh 12 kolom (kartu terakhir melebar mengisi sisa),
+ * semua kartu dalam satu baris sama tinggi, dan tidak ada celah antar baris.
+ * KPI menjadi strip rata di atas; grafik dikemas berpasangan dengan hero +
+ * pendamping sesuai preset. Drag/resize mengubah urutan/petunjuk ukuran,
+ * lalu komposisi dihitung ulang sehingga grid tetap rapi.
+ */
+export function composeBentoLayout(widgets: DashboardWidget[], preset: BentoPresetId): Map<string, BentoPlacement> {
+  const placements = new Map<string, BentoPlacement>()
+  const kpis = widgets.filter((widget) => widget.kind === 'kpi')
+  const charts = widgets.filter((widget) => widget.kind === 'chart')
+
+  let rowCursor = 1
+
+  function placeRow(items: Array<{ widget: DashboardWidget; w: number; h: number }>) {
+    if (items.length === 0) return
+    const h = Math.max(...items.map((item) => item.h))
+    let col = 1
+    items.forEach((item, index) => {
+      const w = index === items.length - 1 ? BENTO_COLUMNS - col + 1 : item.w
+      placements.set(item.widget.id, { w, h, colStart: col, rowStart: rowCursor })
+      col += w
+    })
+    rowCursor += h
+  }
+
+  function placeKpiStrip() {
+    for (let i = 0; i < kpis.length; i += 4) {
+      const group = kpis.slice(i, i + 4)
+      const w = Math.floor(BENTO_COLUMNS / group.length)
+      const h = Math.max(...group.map((widget) => effectiveSpan(widget).h))
+      placeRow(group.map((widget) => ({ widget, w, h })))
+    }
+  }
+
+  const hints = new Map<string, BentoSpan>()
+  charts.forEach((widget, chartIndex) => {
+    hints.set(widget.id, sanitizeBentoSpan(widget.span) ?? presetSpanFor('chart', chartIndex, preset))
+  })
+
+  function packCharts(list: DashboardWidget[]) {
+    let current: Array<{ widget: DashboardWidget; w: number; h: number }> = []
+    let sum = 0
+    for (const widget of list) {
+      const hint = hints.get(widget.id)!
+      if (current.length > 0 && sum + hint.w > BENTO_COLUMNS) {
+        placeRow(current)
+        current = []
+        sum = 0
+      }
+      current.push({ widget, w: hint.w, h: hint.h })
+      sum += hint.w
+    }
+    placeRow(current)
+  }
+
+  if (preset === 'besar-atas') {
+    if (charts.length > 0) packCharts([charts[0]!])
+    placeKpiStrip()
+    packCharts(charts.slice(1))
+  } else if (preset === 'besar-kanan' && charts.length >= 2) {
+    placeKpiStrip()
+    packCharts([charts[1]!, charts[0]!, ...charts.slice(2)])
+  } else {
+    placeKpiStrip()
+    packCharts(charts)
+  }
+
+  return placements
+}
+
+/** Menulis ulang petunjuk ukuran sesuai preset (dipakai saat preset dipilih/di-reset). */
+export function applyBentoPreset(widgets: DashboardWidget[], preset: BentoPresetId): DashboardWidget[] {
+  let chartIndex = 0
+  return widgets.map((widget) => {
+    const span = widget.kind === 'kpi'
+      ? presetSpanFor('kpi', 0, preset)
+      : presetSpanFor('chart', chartIndex++, preset)
+    return { ...widget, span }
+  })
+}

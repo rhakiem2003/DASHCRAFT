@@ -1,4 +1,5 @@
-import { ArrowDown, ArrowUp, Copy, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { ArrowDown, ArrowUp, Code2, Copy, MoreHorizontal, Pencil, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -10,6 +11,8 @@ import {
 
 export function WidgetMenu({
   onEdit,
+  onCode,
+  filterSection,
   onDuplicate,
   onMoveUp,
   onMoveDown,
@@ -18,6 +21,8 @@ export function WidgetMenu({
   canMoveDown,
 }: {
   onEdit: () => void
+  onCode?: () => void
+  filterSection?: ReactNode
   onDuplicate: () => void
   onMoveUp: () => void
   onMoveDown: () => void
@@ -43,6 +48,13 @@ export function WidgetMenu({
           <Pencil className="size-3.5" />
           Edit
         </DropdownMenuItem>
+        {onCode ? (
+          <DropdownMenuItem onSelect={onCode}>
+            <Code2 className="size-3.5" />
+            Kode widget (AI)
+          </DropdownMenuItem>
+        ) : null}
+        {filterSection}
         <DropdownMenuItem onSelect={onDuplicate}>
           <Copy className="size-3.5" />
           Duplikat

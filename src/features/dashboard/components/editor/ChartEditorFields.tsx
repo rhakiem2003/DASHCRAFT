@@ -1,4 +1,4 @@
-import type { ChartWidgetConfig, StackMode } from '@/domain/dashboard.types'
+import type { ChartColorMode, ChartLayoutSize, ChartWidgetConfig, ComparisonType, StackMode } from '@/domain/dashboard.types'
 import type { Aggregation, DatasetColumn, DateGroup } from '@/domain/dataset.types'
 import {
   getAggregationLabel,
@@ -6,10 +6,13 @@ import {
   requiresTargetColumn,
 } from '@/services/aggregation.service'
 import {
+  chartCanColorCategories,
   chartCanStack,
   chartUsesSecondaryValue,
   chartUsesSeries,
+  defaultColorMode,
 } from '@/services/widget-validation'
+import { chartColor } from '../../charts/chart-theme'
 import { Input } from '@/components/ui/input'
 import {
   Select,
@@ -64,6 +67,8 @@ export function ChartEditorFields({
   )
   const canStack = chartCanStack(widget.chartType) && Boolean(widget.seriesFieldId)
   const usesSecondary = chartUsesSecondaryValue(widget.chartType)
+  const canColorCategories = chartCanColorCategories(widget.chartType) && !widget.seriesFieldId
+  const colorMode = widget.colorMode ?? defaultColorMode(widget.chartType, category?.type)
 
   function patch(partial: Partial<ChartWidgetConfig>) {
     onChange({ ...widget, ...partial, description: undefined })
@@ -71,6 +76,21 @@ export function ChartEditorFields({
 
   return (
     <>
+      <EditorField label="Ukuran kartu grafik" hint="Mengatur lebar dan tinggi grafik pada grid dashboard.">
+        <Select
+          value={widget.layoutSize ?? 'medium'}
+          onValueChange={(value) => patch({ layoutSize: value as ChartLayoutSize })}
+        >
+          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="small">Kecil · ⅓ lebar</SelectItem>
+            <SelectItem value="medium">Sedang · ½ lebar</SelectItem>
+            <SelectItem value="large">Besar · ⅔ lebar</SelectItem>
+            <SelectItem value="wide">Lebar penuh</SelectItem>
+            <SelectItem value="tall">Tinggi · ⅓ lebar</SelectItem>
+          </SelectContent>
+        </Select>
+      </EditorField>
       <EditorField label="Jenis visual">
         <Select
           value={widget.chartType}
@@ -260,6 +280,121 @@ export function ChartEditorFields({
           </EditorField>
         </>
       )}
+
+      {canColorCategories ? (
+        <EditorField
+          label="Warna grafik"
+          hint={
+            category?.type === 'date'
+              ? 'Kategori tanggal disarankan satu warna agar mata fokus pada tren, bukan pada warna.'
+              : colorMode === 'category'
+                ? 'Setiap kategori mendapat warna berbeda dari palet Tema — memudahkan membedakan kategori sekaligus.'
+                : 'Satu warna membuat grafik tenang dan fokus pada besar nilai.'
+          }
+        >
+          <Select
+            value={colorMode}
+            onValueChange={(value) => patch({ colorMode: value as ChartColorMode })}
+          >
+            <SelectTrigger><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="single">Satu warna (seragam)</SelectItem>
+              <SelectItem value="category">Warna per kategori</SelectItem>
+            </SelectContent>
+          </Select>
+          {colorMode === 'category' ? (
+            <div className="mt-2 flex items-center gap-1" aria-hidden="true">
+              {Array.from({ length: 6 }, (_, index) => (
+                <span
+                  key={index}
+                  className="h-2.5 flex-1 rounded-full"
+                  style={{ backgroundColor: chartColor(index) }}
+                />
+              ))}
+            </div>
+          ) : null}
+        </EditorField>
+      ) : null}
+
+      <EditorField label="Mode perbandingan">
+        <Select
+          value={widget.comparisonType ?? 'none'}
+          onValueChange={(value) => {
+            const comparisonType = value as ComparisonType
+            patch({
+              comparisonType,
+              seriesFieldId: comparisonType === 'category' || comparisonType === 'none' ? widget.seriesFieldId : undefined,
+              comparisonFieldId: undefined,
+              comparisonValueA: undefined,
+              comparisonValueB: undefined,
+            })
+          }}
+        >
+          <SelectTrigger><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">Tanpa perbandingan</SelectItem>
+            <SelectItem value="period">Periode sebelumnya (Δ &amp; %)</SelectItem>
+            <SelectItem value="category">Bandingkan kategori kedua</SelectItem>
+            <SelectItem value="segment">Segmen A vs B</SelectItem>
+            <SelectItem value="target">Dibandingkan target</SelectItem>
+          </SelectContent>
+        </Select>
+      </EditorField>
+
+      {widget.comparisonType === 'category' ? (
+        <p className="rounded-lg bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
+          Pilih kolom pada "Pecah per" di atas. Setiap nilai kategori akan menjadi seri yang dapat dibandingkan.
+        </p>
+      ) : null}
+
+      {widget.comparisonType === 'period' ? (
+        <p className="rounded-lg bg-secondary/50 px-3 py-2 text-xs text-muted-foreground">
+          Grafik harus menggunakan kolom tanggal sebagai kategori. Setiap periode dibandingkan dengan periode sebelumnya.
+        </p>
+      ) : null}
+
+      {widget.comparisonType === 'segment' ? (
+        <>
+          <EditorField label="Kolom segmen">
+            <ColumnSelect
+              value={widget.comparisonFieldId}
+              columns={columns.filter((column) => column.type === 'text' || column.type === 'boolean')}
+              placeholder="Pilih kategori"
+              noneLabel="Pilih kategori"
+              onChange={(comparisonFieldId) => patch({
+                comparisonFieldId,
+                comparisonValueA: undefined,
+                comparisonValueB: undefined,
+              })}
+            />
+          </EditorField>
+          <EditorField label="Nilai Segmen A">
+            <Input
+              value={widget.comparisonValueA ?? ''}
+              onChange={(event) => patch({ comparisonValueA: event.target.value || undefined })}
+              placeholder="Contoh: Pria"
+            />
+          </EditorField>
+          <EditorField label="Nilai Segmen B">
+            <Input
+              value={widget.comparisonValueB ?? ''}
+              onChange={(event) => patch({ comparisonValueB: event.target.value || undefined })}
+              placeholder="Contoh: Wanita"
+            />
+          </EditorField>
+        </>
+      ) : null}
+
+      {widget.comparisonType === 'target' ? (
+        <EditorField label="Nilai target">
+          <Input
+            type="number"
+            value={widget.comparisonValue ?? ''}
+            onChange={(event) => patch({ comparisonValue: event.target.value === '' ? undefined : Number(event.target.value) })}
+            placeholder="Masukkan target"
+          />
+        </EditorField>
+      ) : null}
 
       {widget.chartType === 'pie' && category && category.distinctCount > 12 ? (
         <p className="rounded-lg border border-warning/20 bg-warning-soft px-3 py-2 text-xs text-muted-foreground">

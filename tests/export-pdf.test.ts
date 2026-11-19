@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
+import { inflateSync } from 'node:zlib'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { createDashboardPdf } from '@/services/export.service'
 
@@ -8,6 +9,29 @@ const WIDTH = 96
 const HEIGHT = 96
 
 let dataUrl: string
+
+function decodedStreams(bytes: Buffer): string {
+  const text = bytes.toString('latin1')
+  let out = ''
+  let idx = 0
+  for (;;) {
+    const start = text.indexOf('stream', idx)
+    if (start === -1) break
+    let dataStart = start + 6
+    if (text[dataStart] === '\r') dataStart += 1
+    if (text[dataStart] === '\n') dataStart += 1
+    const end = text.indexOf('endstream', dataStart)
+    if (end === -1) break
+    const chunk = Buffer.from(text.slice(dataStart, end), 'latin1')
+    try {
+      out += inflateSync(chunk).toString('latin1')
+    } catch {
+      out += chunk.toString('latin1')
+    }
+    idx = end + 9
+  }
+  return out
+}
 
 beforeAll(async () => {
   const buffer = await readFile(PNG_PATH)
@@ -27,12 +51,20 @@ describe('PDF export', () => {
     expect(bytes.length).toBeLessThan(WIDTH * HEIGHT * 3)
   })
 
-  it('splits a tall capture across pages and reuses one image', async () => {
+  it('fills the whole A4 page with a single full-bleed image', async () => {
     const pdf = await createDashboardPdf(dataUrl, WIDTH, HEIGHT * 6)
-    const text = Buffer.from(pdf.output('arraybuffer')).toString('latin1')
+    const bytes = Buffer.from(pdf.output('arraybuffer'))
+    const text = bytes.toString('latin1')
 
-    expect(pdf.getNumberOfPages()).toBeGreaterThan(1)
+    expect(pdf.getNumberOfPages()).toBe(1)
     expect(text.match(/\/Subtype \/Image/g)).toHaveLength(1)
+    const ctm = decodedStreams(bytes).match(/([\d.]+) 0 0 ([\d.]+) ([\d.]+) ([\d.]+) cm/)
+    expect(ctm).not.toBeNull()
+    const [, scaleX, scaleY, offsetX, offsetY] = ctm!
+    expect(Number(scaleX)).toBeCloseTo(841.89, 0)
+    expect(Number(scaleY)).toBeCloseTo(595.28, 0)
+    expect(Number(offsetX)).toBe(0)
+    expect(Number(offsetY)).toBe(0)
   })
 
   it('rejects an invalid capture size', async () => {

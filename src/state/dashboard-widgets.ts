@@ -8,6 +8,7 @@ import type {
 } from '@/domain/dashboard.types'
 import { deriveFilterConfigs } from '@/services/filter.service'
 import { buildRecommendation } from '@/services/recommendation.service'
+import { defaultColorMode } from '@/services/widget-validation'
 
 export function reindexWidgets(widgets: DashboardWidget[]): DashboardWidget[] {
   return widgets.map((widget, index) => ({ ...widget, order: index }))
@@ -41,10 +42,12 @@ export function createDefaultChartWidget(
   return {
     id: crypto.randomUUID(),
     kind: 'chart',
+    layoutSize: 'medium',
     title: 'Grafik Baru',
     visible: true,
     order,
     chartType: 'bar',
+    colorMode: defaultColorMode('bar', categoryColumn?.type),
     categoryFieldId: categoryColumn?.id,
     valueFieldId: numericColumn?.id,
     aggregation: numericColumn ? 'sum' : 'count',
@@ -63,8 +66,8 @@ export function createChartWidgetFromRecommendation(
     ...spec,
     id: crypto.randomUUID(),
     kind: 'chart',
+    layoutSize: 'medium',
     title,
-    description: reason,
     visible: true,
     order,
   }

@@ -39,6 +39,7 @@ export const NUMBER_FORMAT_OPTIONS: Array<{ value: NumberFormat; label: string }
   { value: 'integer', label: 'Bilangan bulat' },
   { value: 'decimal', label: 'Desimal' },
   { value: 'compact', label: 'Ringkas (1,2 rb)' },
+  { value: 'percent', label: 'Persentase (0–100%)' },
 ]
 
 export type { ChartSort }

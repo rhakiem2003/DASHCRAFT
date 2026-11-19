@@ -9,9 +9,13 @@ import {
   downloadCsv,
   downloadPdfFromImage,
   downloadPngDataUrl,
+  downloadBlob,
   waitForVisuals,
   type ExportFormat,
+  type PdfLayout,
 } from '@/services/export.service'
+import { buildPowerBiProjectZip } from '@/services/powerbi-export.service'
+import { generateDashboardVbaExport, type DashboardVbaExport } from '@/services/dashboard-vba-export.service'
 
 export function useDashboardExport({
   dashboard,
@@ -25,11 +29,28 @@ export function useDashboardExport({
   targetRef: RefObject<HTMLDivElement | null>
 }) {
   const [busy, setBusy] = useState<ExportFormat | null>(null)
+  const [activePdfLayout, setActivePdfLayout] = useState<PdfLayout | null>(null)
+  const [excelVbaResult, setExcelVbaResult] = useState<DashboardVbaExport | null>(null)
+  const [excelVbaOpen, setExcelVbaOpen] = useState(false)
   const canExportImage = dashboard?.widgets.some((widget) => widget.visible) ?? false
   const canExportCsv = dataset !== null && filteredRows.length > 0
+  const canExportPowerBi = dataset !== null && dataset.rows.length > 0 && dataset.columns.length > 0
+  const canExportXlsx = canExportPowerBi
 
-  async function exportAs(format: ExportFormat): Promise<void> {
+  async function exportAs(format: ExportFormat, pdfLayout: PdfLayout = 'desktop'): Promise<void> {
     if (!dashboard || !dataset || busy) return
+
+    if (format === 'xlsm' || format === 'excel-vba') {
+      try {
+        setExcelVbaResult(generateDashboardVbaExport(dashboard, dataset))
+        setExcelVbaOpen(true)
+      } catch (cause) {
+        toast.error('Excel VBA export failed', {
+          description: cause instanceof Error ? cause.message : 'Check that the dashboard has visible visuals and data.',
+        })
+      }
+      return
+    }
 
     if (format === 'csv') {
       if (filteredRows.length === 0) {
@@ -52,6 +73,28 @@ export function useDashboardExport({
       return
     }
 
+    if (format === 'pbip') {
+      if (!canExportPowerBi) {
+        toast.info('Dataset belum siap untuk ekspor Power BI')
+        return
+      }
+      setBusy(format)
+      try {
+        const blob = buildPowerBiProjectZip(dashboard, dataset)
+        downloadBlob(blob, buildExportFileName(dashboard.name, 'pbip') + '.zip')
+        toast.success('Power BI Project diunduh', {
+          description: 'Ekstrak ZIP, lalu buka file .pbip di Power BI Desktop.',
+        })
+      } catch (cause) {
+        toast.error('Ekspor Power BI gagal', {
+          description: cause instanceof Error ? cause.message : 'Periksa dataset lalu coba lagi.',
+        })
+      } finally {
+        setBusy(null)
+      }
+      return
+    }
+
     const node = targetRef.current
     if (!node || !canExportImage) {
       toast.info('Belum ada visual untuk diekspor')
@@ -59,14 +102,31 @@ export function useDashboardExport({
     }
 
     setBusy(format)
+    if (format === 'pdf') setActivePdfLayout(pdfLayout)
     try {
       await waitForVisuals()
-      const dataUrl = await captureNodeAsPng(node)
+      const previousLayout = node.dataset.pdfLayout
+      const previousFit = node.dataset.fit
+      if (format === 'pdf') {
+        node.dataset.pdfLayout = pdfLayout
+        node.dataset.fit = 'page'
+      }
+      node.dataset.exporting = 'true'
+      let dataUrl: string
+      try {
+        dataUrl = await captureNodeAsPng(node)
+      } finally {
+        delete node.dataset.exporting
+        if (previousLayout === undefined) delete node.dataset.pdfLayout
+        else node.dataset.pdfLayout = previousLayout
+        if (previousFit === undefined) delete node.dataset.fit
+        else node.dataset.fit = previousFit
+      }
       const fileName = buildExportFileName(dashboard.name, format)
       if (format === 'png') {
         downloadPngDataUrl(dataUrl, fileName)
       } else {
-        await downloadPdfFromImage(dataUrl, fileName)
+        await downloadPdfFromImage(dataUrl, fileName, pdfLayout)
       }
       toast.success(format === 'png' ? 'PNG diunduh' : 'PDF diunduh')
     } catch {
@@ -75,8 +135,20 @@ export function useDashboardExport({
       })
     } finally {
       setBusy(null)
+      setActivePdfLayout(null)
     }
   }
 
-  return { busy, canExportImage, canExportCsv, exportAs }
+  return {
+    busy,
+    activePdfLayout,
+    canExportImage,
+    canExportCsv,
+    canExportXlsx,
+    canExportPowerBi,
+    excelVbaResult,
+    excelVbaOpen,
+    setExcelVbaOpen,
+    exportAs,
+  }
 }

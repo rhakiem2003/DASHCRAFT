@@ -4,18 +4,23 @@ import { toast } from 'sonner'
 import type {
   ChartRecommendation,
   ChartWidgetConfig,
+  DashboardBackground,
+  DashboardLayout,
   DashboardWidget,
   KpiWidgetConfig,
 } from '@/domain/dashboard.types'
-import { EMPTY_FILTER_STATE, type ActiveFilterState } from '@/domain/filter.types'
+import type { ColumnType } from '@/domain/dataset.types'
+import { EMPTY_FILTER_STATE, type ActiveFilterState, type ChartFilterSelection, type DashboardFilterConfig } from '@/domain/filter.types'
 import {
   loadDashboardWorkspace,
+  renameStoredDashboard,
   saveWorkspace,
   updateStoredFilterState,
 } from '@/db/persistence.service'
 import { storageErrorMessage, toStorageError } from '@/db/storage-errors'
-import { applyFilters, countActiveFilters } from '@/services/filter.service'
+import { applyFilters, countActiveFilters, getInteractionFilters, toggleChartFilters } from '@/services/filter.service'
 import { useDashboardStore } from '@/state/dashboard-store'
+import { datasetRepository } from '@/db/repositories/dataset.repository'
 import {
   createChartWidgetFromRecommendation,
   createDefaultChartWidget,
@@ -43,6 +48,13 @@ export function useDashboardWorkspace() {
     moveWidget: moveStoredWidget,
     setFilterState,
     resetFilterState,
+    setDashboardFilters,
+    setDashboardBackground,
+    setDashboardLayout,
+    setDashboardWidgets,
+    applyDashboardRename,
+    updateColumnType: updateStoredColumnType,
+    updateColumnDisplayName: updateStoredColumnDisplayName,
   } = store
 
   const [selectedWidgetId, setSelectedWidgetId] = useState<string | null>(null)
@@ -129,10 +141,14 @@ export function useDashboardWorkspace() {
     return () => window.removeEventListener('beforeunload', handler)
   }, [isDirty])
 
+  const filters = useMemo(() => getInteractionFilters(
+    dashboard?.filters ?? [], dataset?.columns ?? [], filterState,
+  ), [dashboard, dataset, filterState])
+
   const filteredRows = useMemo(() => {
-    if (!dashboard || !dataset) return []
-    return applyFilters(dataset.rows, dashboard.filters, filterState)
-  }, [dashboard, dataset, filterState])
+    if (!dataset) return []
+    return applyFilters(dataset.rows, filters, filterState)
+  }, [dataset, filters, filterState])
 
   const kpiWidgets = useMemo(
     () =>
@@ -151,6 +167,11 @@ export function useDashboardWorkspace() {
   )
 
   const editingWidget = dashboard?.widgets.find((widget) => widget.id === editingWidgetId)
+
+  const orderedWidgets = useMemo(
+    () => [...(dashboard?.widgets ?? [])].sort((a, b) => a.order - b.order),
+    [dashboard],
+  )
 
   const saveDashboard = useCallback(async (): Promise<boolean> => {
     if (!dashboard || !dataset) return false
@@ -218,6 +239,34 @@ export function useDashboardWorkspace() {
     updateStoredWidget(dashboard.id, widget)
   }
 
+  function setBackground(background: DashboardBackground | undefined) {
+    if (!dashboard) return
+    setDashboardBackground(dashboard.id, background)
+  }
+
+  async function renameDashboard(name: string) {
+    if (!dashboard) return
+    const trimmed = name.trim()
+    if (!trimmed || trimmed === dashboard.name) return
+    try {
+      await renameStoredDashboard(dashboard.id, trimmed)
+      applyDashboardRename(dashboard.id, trimmed)
+      toast.success('Nama dashboard diperbarui')
+    } catch (cause) {
+      toast.error('Nama gagal diperbarui', { description: storageErrorMessage(toStorageError(cause)) })
+    }
+  }
+
+  function setLayout(layout: DashboardLayout | undefined) {
+    if (!dashboard) return
+    setDashboardLayout(dashboard.id, layout)
+  }
+
+  function setWidgets(widgets: DashboardWidget[]) {
+    if (!dashboard) return
+    setDashboardWidgets(dashboard.id, widgets)
+  }
+
   function moveWidget(widgetId: string, direction: 'up' | 'down') {
     if (!dashboard) return
     moveStoredWidget(dashboard.id, widgetId, direction)
@@ -226,6 +275,35 @@ export function useDashboardWorkspace() {
   function updateFilters(state: ActiveFilterState) {
     if (!dashboard) return
     setFilterState(dashboard.id, state)
+  }
+
+  function selectChartFilters(selection: ChartFilterSelection[]) {
+    if (!dashboard || !dataset) return
+    setFilterState(dashboard.id, toggleChartFilters(filterState, selection, dataset.columns))
+  }
+
+  function addFilter(filter: DashboardFilterConfig) {
+    if (!dashboard || dashboard.filters.some((item) => item.fieldId === filter.fieldId)) return
+    setDashboardFilters(dashboard.id, [...dashboard.filters, filter])
+    toast.success(`Slicer ${filter.label} ditambahkan`)
+  }
+
+  function persistDatasetChange(updated: ReturnType<typeof updateStoredColumnType>) {
+    if (!updated) return
+    void datasetRepository.save(updated).then(
+      () => toast.success('Kolom data diperbarui'),
+      (cause) => toast.error('Perubahan data gagal disimpan', { description: storageErrorMessage(toStorageError(cause)) }),
+    )
+  }
+
+  function updateColumnType(columnId: string, type: ColumnType) {
+    if (!dataset) return
+    persistDatasetChange(updateStoredColumnType(dataset.id, columnId, type))
+  }
+
+  function updateColumnDisplayName(columnId: string, displayName: string) {
+    if (!dataset) return
+    persistDatasetChange(updateStoredColumnDisplayName(dataset.id, columnId, displayName))
   }
 
   function resetFilters() {
@@ -247,9 +325,11 @@ export function useDashboardWorkspace() {
     dashboard,
     dataset,
     filterState,
+    filters,
     filteredRows,
     kpiWidgets,
     chartWidgets,
+    orderedWidgets,
     editingWidget,
     selectedWidgetId,
     pendingDelete,
@@ -266,8 +346,16 @@ export function useDashboardWorkspace() {
     addSuggestedChart,
     duplicateWidget,
     updateWidget,
+    renameDashboard,
+    setBackground,
+    setLayout,
+    setWidgets,
     moveWidget,
     updateFilters,
+    selectChartFilters,
+    addFilter,
+    updateColumnType,
+    updateColumnDisplayName,
     resetFilters,
     requestDelete: setPendingDelete,
     cancelDelete: () => setPendingDelete(null),

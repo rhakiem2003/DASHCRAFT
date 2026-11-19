@@ -1,5 +1,6 @@
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Info, LayoutDashboard } from 'lucide-react'
+import { ArrowLeft, Info, LayoutDashboard, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { EmptyState } from '@/components/common/EmptyState'
@@ -8,24 +9,39 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { useDashboardStore } from '@/state/dashboard-store'
 import type { ColumnType } from '@/domain/dataset.types'
+import type { Dashboard } from '@/domain/dashboard.types'
 import { formatRelativeTime } from '@/lib/formatters'
+import {
+  applyPrepFixes,
+  autoClean,
+  detectProblems,
+  type PrepFix,
+  type PrepProblem,
+} from '@/services/data-prep.service'
 import { DatasetSummary } from '../components/DatasetSummary'
 import { DatasetWarnings } from '../components/DatasetWarnings'
+import { SourceLinkPanel } from '../components/SourceLinkPanel'
+import { AiGenerateDialog } from '../components/AiGenerateDialog'
 import { DataPreviewTable } from '../components/DataPreviewTable'
-import { ColumnProfileList } from '../components/ColumnProfileList'
+import { DataPrepPanel } from '../components/DataPrepPanel'
+import { ColumnProfilePanel } from '../components/ColumnProfilePanel'
 import { useDatasetAutosave, useStoredDataset } from '../hooks/useStoredDataset'
 
 export function DataPreviewPage() {
   const { datasetId } = useParams<{ datasetId: string }>()
   const navigate = useNavigate()
   const {
+    addDataset,
     updateColumnType,
     updateColumnDisplayName,
     createDashboard,
+    createDashboardWith,
   } = useDashboardStore()
 
   const { dataset, status } = useStoredDataset(datasetId)
   useDatasetAutosave(dataset)
+  const problems = useMemo(() => (dataset ? detectProblems(dataset) : []), [dataset])
+  const [aiOpen, setAiOpen] = useState(false)
 
   if (status === 'loading') {
     return (
@@ -60,6 +76,16 @@ export function DataPreviewPage() {
     navigate(`/builder/${dashboard.id}`)
   }
 
+  const handleAiCreated = (dashboard: Dashboard, skipped: number) => {
+    createDashboardWith(dashboard)
+    toast.success('Dashboard AI dibuat', {
+      description: skipped > 0
+        ? `${dashboard.widgets.length} widget diterapkan (${skipped} usulan AI dilewati karena tidak valid).`
+        : `${dashboard.widgets.length} widget dengan layout bento & desain dari AI.`,
+    })
+    navigate(`/builder/${dashboard.id}`)
+  }
+
   const handleTypeChange = (columnId: string, type: ColumnType) => {
     updateColumnType(dataset.id, columnId, type)
   }
@@ -67,6 +93,20 @@ export function DataPreviewPage() {
   const handleDisplayNameChange = (columnId: string, displayName: string) => {
     updateColumnDisplayName(dataset.id, columnId, displayName)
     toast.success('Nama kolom diperbarui')
+  }
+
+  const handleApplyFix = (problem: PrepProblem, fix: PrepFix) => {
+    addDataset(applyPrepFixes(dataset, [{ problem, fix }]))
+    toast.success('Perbaikan diterapkan', { description: fix.label })
+  }
+
+  const handleAutoClean = () => {
+    const result = autoClean(dataset)
+    if (result.appliedCount === 0) return
+    addDataset(result.dataset)
+    toast.success(`${result.appliedCount} perbaikan otomatis diterapkan`, {
+      description: 'Data dan profil kolom sudah diperbarui.',
+    })
   }
 
   return (
@@ -95,14 +135,22 @@ export function DataPreviewPage() {
           <Button variant="outline" asChild>
             <Link to="/">Ganti file</Link>
           </Button>
-          <Button onClick={handleCreateDashboard}>
+          <Button variant="outline" onClick={handleCreateDashboard}>
             <LayoutDashboard className="size-4" />
-            Buat Dashboard
+            Buat Manual
+          </Button>
+          <Button onClick={() => setAiOpen(true)}>
+            <Sparkles className="size-4" />
+            Buat dengan AI
           </Button>
         </div>
       </div>
 
       <div className="mt-6">
+        <SourceLinkPanel dataset={dataset} onRefreshed={addDataset} />
+      </div>
+
+      <div className="mt-4">
         <DatasetSummary dataset={dataset} />
       </div>
 
@@ -113,20 +161,34 @@ export function DataPreviewPage() {
           <div className="mb-2 flex items-center justify-between">
             <h2 className="text-sm font-semibold">Preview data</h2>
             <span className="text-xs text-muted-foreground">
-              Nilai sumber tidak diubah
+              Pratinjau data terbaru
             </span>
           </div>
           <DataPreviewTable dataset={dataset} />
         </section>
 
-        <section className="min-w-0">
-          <ColumnProfileList
+        <section className="flex min-w-0 flex-col gap-6">
+          <DataPrepPanel
+            problems={problems}
+            onAutoClean={handleAutoClean}
+            onApply={handleApplyFix}
+          />
+          <ColumnProfilePanel
             columns={dataset.columns}
+            problems={problems}
             onTypeChange={handleTypeChange}
             onDisplayNameChange={handleDisplayNameChange}
+            onApplyFix={handleApplyFix}
           />
         </section>
       </div>
+
+      <AiGenerateDialog
+        open={aiOpen}
+        onOpenChange={setAiOpen}
+        dataset={dataset}
+        onCreated={handleAiCreated}
+      />
     </PageContainer>
   )
 }

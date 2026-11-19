@@ -197,3 +197,18 @@ export function buildRecommendation(dataset: Dataset): DashboardRecommendation {
 
   return { kpis, charts, note }
 }
+
+const AUTO_CHART_REASONS = new Set([
+  'Tanggal + angka: cocok untuk melihat tren dari waktu ke waktu.',
+  'Kategori + angka: membandingkan total nilai antarkategori.',
+  'Kategori dengan sedikit nilai: cocok untuk melihat proporsi.',
+  'Kategori tanpa angka: menampilkan jumlah data per kategori.',
+  'Dua kategori + angka: matriks memperlihatkan kombinasi terkuat lewat warna.',
+  'Kategori tanpa kolom angka: menampilkan jumlah data per kategori.',
+  'Belum ada kombinasi tanggal/angka/kategori yang ideal. Data ditampilkan sebagai tabel.',
+])
+
+export function isAutoChartReason(text: string): boolean {
+  return AUTO_CHART_REASONS.has(text)
+    || /^.+ punya \d+ nilai: ranking 5 teratas paling mudah dibaca sebagai batang mendatar\.$/.test(text)
+}

@@ -2,11 +2,13 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
+  Dot,
   ResponsiveContainer,
   Tooltip,
   XAxis,
   YAxis,
 } from 'recharts'
+import type { ActiveDotProps, DotItemDotProps } from 'recharts'
 import {
   CHART_AXIS_TICK_PROPS,
   CHART_GRID_STROKE,
@@ -18,11 +20,42 @@ import {
 import { ChartTruncationNote } from './ChartTruncationNote'
 import type { ChartViewProps } from './types'
 
-export function AreaChartView({ points, valueLabel, truncated, totalGroups }: ChartViewProps) {
+export function AreaChartView({
+  points,
+  valueLabel,
+  truncated,
+  totalGroups,
+  onSelectKey,
+  selectedKeys = [],
+}: ChartViewProps) {
+  function renderDot({ cx, cy, index }: DotItemDotProps | ActiveDotProps, radius = 3) {
+    const point = points[index]
+    if (!point) return <g />
+    return (
+      <Dot
+        key={point.key}
+        cx={cx}
+        cy={cy}
+        r={radius}
+        fill={chartColor(0)}
+        strokeWidth={0}
+        opacity={selectedKeys.length && !selectedKeys.includes(point.key) ? 0.25 : 1}
+        cursor={onSelectKey ? 'pointer' : undefined}
+        onClick={onSelectKey ? (_props, event) => {
+          event.stopPropagation()
+          onSelectKey(point.key)
+        } : undefined}
+      />
+    )
+  }
+
   return (
     <div className="px-2 pb-3">
       <ResponsiveContainer width="100%" height={280}>
-        <AreaChart data={points} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
+        <AreaChart
+          data={points}
+          margin={{ top: 8, right: 16, bottom: 8, left: 0 }}
+        >
           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={CHART_GRID_STROKE} />
           <XAxis
             dataKey="label"
@@ -39,13 +72,17 @@ export function AreaChartView({ points, valueLabel, truncated, totalGroups }: Ch
           />
           <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={formatTooltipValue} />
           <Area
+            isAnimationActive={false}
             type="monotone"
             dataKey="value"
             name={valueLabel}
             stroke={chartColor(0)}
             fill={chartColor(0)}
-            fillOpacity={0.14}
+            fillOpacity={selectedKeys.length ? 0.05 : 0.14}
+            strokeOpacity={selectedKeys.length ? 0.35 : 1}
             strokeWidth={2}
+            dot={onSelectKey || selectedKeys.length ? renderDot : false}
+            activeDot={(props) => renderDot(props, 4)}
           />
         </AreaChart>
       </ResponsiveContainer>
