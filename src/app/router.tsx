@@ -29,11 +29,17 @@ const SettingsPage = lazy(() =>
     default: module.SettingsPage,
   })),
 )
+const BentoBuilderPage = lazy(() =>
+  import('@/features/bento-builder/pages/BentoBuilderPage').then((module) => ({
+    default: module.BentoBuilderPage,
+  })),
+)
 
 export function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="bento-builder" element={<BentoBuilderPage />} />
         <Route element={<AppLayout />}>
           <Route index element={<HomePage />} />
           <Route path="data-preview/:datasetId" element={<DataPreviewPage />} />

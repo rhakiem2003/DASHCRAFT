@@ -8,7 +8,8 @@ import { GEMINI_KEY_STORAGE } from './ai-advisor.service'
 
 const GEMINI_MODEL = 'gemini-3.8-flash'
 const PRESETS: BentoPresetId[] = ['default', 'besar-kiri', 'besar-kanan', 'besar-atas']
-const STREAM_TIMEOUT_MS = 120_000
+const STREAM_TIMEOUT_MS = 180_000
+const STREAM_STALL_MS = 60_000
 
 export interface AiGenerateProgress {
   receivedChars: number
@@ -39,13 +40,16 @@ export function extractChunkText(event: string): string {
     if (!line.startsWith('data:')) continue
     const payload = line.slice(5).trim()
     if (!payload || payload === '[DONE]') continue
-    let parsed: { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>; error?: { message?: string } }
+    let parsed: { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }>; error?: { message?: string } }
     try {
       parsed = JSON.parse(payload)
     } catch {
       continue
     }
     if (parsed.error?.message) throw new Error(parsed.error.message)
+    if (parsed.candidates?.[0]?.finishReason === 'MAX_TOKENS') {
+      throw new Error('Rancangan AI terpotong karena batas token. Coba lagi — biasanya berhasil pada percobaan berikutnya.')
+    }
     text += parsed.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('') ?? ''
   }
   return text
@@ -93,20 +97,27 @@ Design rules:
 
 function parsePlan(text: string): Record<string, unknown> {
   const cleaned = text.trim().replace(/^```(?:json)?/i, '').replace(/```$/,'').trim()
-  const parsed: unknown = JSON.parse(cleaned)
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(cleaned)
+  } catch {
+    throw new Error('AI mengembalikan rancangan yang tidak lengkap. Coba lagi — biasanya berhasil pada percobaan berikutnya.')
+  }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('AI mengembalikan bentuk yang tidak dikenali. Coba lagi dengan deskripsi yang lebih spesifik.')
   }
   return parsed as Record<string, unknown>
 }
 
-function requestBody(parts: Array<Record<string, unknown>>, disableThinking: boolean): string {
+function requestBody(parts: Array<Record<string, unknown>>, withThinkingConfig: boolean): string {
   const generationConfig: Record<string, unknown> = {
     temperature: 0.4,
-    maxOutputTokens: 4000,
+    maxOutputTokens: 8000,
     responseMimeType: 'application/json',
   }
-  if (disableThinking) generationConfig.thinkingConfig = { thinkingBudget: 0 }
+  // Gemini 3.x hanya menerima thinkingLevel; thinkingBudget ditolak 400, dan
+  // thinking bawaan (medium) memakan maxOutputTokens sehingga JSON terpotong.
+  if (withThinkingConfig) generationConfig.thinkingConfig = { thinkingLevel: 'low' }
   return JSON.stringify({
     systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
     contents: [{ role: 'user', parts }],
@@ -127,6 +138,7 @@ async function streamPlanText(
   body: string,
   signal: AbortSignal,
   onProgress?: (progress: AiGenerateProgress) => void,
+  onActivity?: () => void,
 ): Promise<string> {
   const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent?alt=sse`, {
     method: 'POST',
@@ -142,7 +154,10 @@ async function streamPlanText(
     )
   }
   if (!response.body) {
-    const payload = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
+    const payload = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> }; finishReason?: string }> }
+    if (payload.candidates?.[0]?.finishReason === 'MAX_TOKENS') {
+      throw new Error('Rancangan AI terpotong karena batas token. Coba lagi — biasanya berhasil pada percobaan berikutnya.')
+    }
     return payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('') ?? ''
   }
   const reader = response.body.getReader()
@@ -152,6 +167,7 @@ async function streamPlanText(
   for (;;) {
     const { done, value } = await reader.read()
     if (done) break
+    onActivity?.()
     buffer += decoder.decode(value, { stream: true })
     const { events, rest } = parseSseEvents(buffer)
     buffer = rest
@@ -179,17 +195,23 @@ export async function generateDashboardPlan(input: AiGenerateInput): Promise<Rec
   }
 
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), STREAM_TIMEOUT_MS)
+  let abortReason: 'timeout' | 'stall' | null = null
+  const timeout = setTimeout(() => { abortReason = 'timeout'; controller.abort() }, STREAM_TIMEOUT_MS)
+  let stall = setTimeout(() => { abortReason = 'stall'; controller.abort() }, STREAM_STALL_MS)
+  const kickStall = () => {
+    clearTimeout(stall)
+    stall = setTimeout(() => { abortReason = 'stall'; controller.abort() }, STREAM_STALL_MS)
+  }
   const forwardAbort = () => controller.abort()
   input.signal?.addEventListener('abort', forwardAbort)
   try {
     let text: string
     try {
-      text = await streamPlanText(input.apiKey, requestBody(parts, true), controller.signal, input.onProgress)
+      text = await streamPlanText(input.apiKey, requestBody(parts, true), controller.signal, input.onProgress, kickStall)
     } catch (cause) {
       // Models that reject thinkingConfig get one retry without it.
       if (cause instanceof GeminiHttpError && cause.status === 400 && /thinking/i.test(cause.message)) {
-        text = await streamPlanText(input.apiKey, requestBody(parts, false), controller.signal, input.onProgress)
+        text = await streamPlanText(input.apiKey, requestBody(parts, false), controller.signal, input.onProgress, kickStall)
       } else {
         throw cause
       }
@@ -200,11 +222,13 @@ export async function generateDashboardPlan(input: AiGenerateInput): Promise<Rec
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === 'AbortError') {
       if (input.signal?.aborted) throw new Error('Generasi dibatalkan.')
-      throw new Error('AI tidak merespons dalam 2 menit. Coba lagi — biasanya ini gangguan jaringan sesaat.')
+      if (abortReason === 'stall') throw new Error('Koneksi ke AI tersendat — tidak ada data selama 1 menit. Coba lagi.')
+      throw new Error('AI tidak merespons dalam 3 menit. Coba lagi — biasanya ini gangguan jaringan sesaat.')
     }
     throw cause
   } finally {
     clearTimeout(timeout)
+    clearTimeout(stall)
     input.signal?.removeEventListener('abort', forwardAbort)
   }
 }

@@ -19,15 +19,15 @@ export function DonutChartView({
 }: ChartViewProps) {
   return (
     <div className="px-2 pb-3">
-      <ResponsiveContainer width="100%" height={280}>
+      <ResponsiveContainer width="100%" height="100%">
         <PieChart>
           <Pie
             isAnimationActive={false}
             data={points}
             dataKey="value"
             nameKey="label"
-            innerRadius={58}
-            outerRadius={92}
+            innerRadius="55%"
+            outerRadius="82%"
             paddingAngle={2}
             stroke="var(--card, #ffffff)"
             strokeWidth={2}

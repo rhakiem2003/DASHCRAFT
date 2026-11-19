@@ -55,7 +55,7 @@ export function ComboChartView({
 
   return (
     <div className="px-2 pb-3">
-      <ResponsiveContainer width="100%" height={280}>
+      <ResponsiveContainer width="100%" height="100%">
         <ComposedChart
           data={points}
           margin={{ top: 8, right: 4, bottom: 8, left: 0 }}

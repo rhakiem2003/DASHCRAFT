@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { buildTableDataset } from '@/services/file-import.service'
+import { requestAiDashboardAdvice } from '@/services/ai-advisor.service'
 import {
   buildDashboardFromPlan,
   countPlanWidgets,
@@ -46,6 +47,11 @@ describe('extractChunkText', () => {
   it('melempar pesan error dari payload API', () => {
     const event = `data: ${JSON.stringify({ error: { message: 'API key not valid.' } })}`
     expect(() => extractChunkText(event)).toThrow('API key not valid.')
+  })
+
+  it('menandai rancangan terpotong (MAX_TOKENS) dengan pesan yang jelas', () => {
+    const event = `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"name":' }] }, finishReason: 'MAX_TOKENS' }] })}`
+    expect(() => extractChunkText(event)).toThrow('terpotong')
   })
 
   it('menghasilkan string kosong untuk event tanpa kandidat', () => {
@@ -166,6 +172,78 @@ describe('fallback thinkingConfig', () => {
       expect(stub.calls).toBe(1)
     } finally {
       stub.restore()
+    }
+  })
+})
+
+describe('konfigurasi request untuk Gemini 3.x', () => {
+  async function miniDataset() {
+    return buildTableDataset({
+      fileName: 'produk.csv',
+      fileType: 'csv',
+      tableTitle: 'Sheet1',
+      columns: ['Produk', 'Terjual'],
+      rows: [['Kopi', 120], ['Teh', 90]],
+    })
+  }
+
+  function sseResponse(text: string): Response {
+    const encoder = new TextEncoder()
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode(sseEvent(text)))
+        controller.close()
+      },
+    })
+    return new Response(stream, { status: 200 })
+  }
+
+  it('memakai thinkingLevel low (bukan thinkingBudget) dan budget token cukup besar', async () => {
+    const dataset = await miniDataset()
+    const bodies: string[] = []
+    const original = globalThis.fetch
+    globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+      bodies.push(typeof init?.body === 'string' ? init.body : '')
+      return sseResponse(JSON.stringify({ name: 'Konfig', widgets: [{ kind: 'kpi', title: 'Total', metric: 'sum', fieldId: 'col_1', numberFormat: 'default' }] }))
+    }) as typeof fetch
+    try {
+      await generateDashboardPlan({ dataset, apiKey: 'test', description: '' })
+      expect(bodies[0]).toContain('"thinkingLevel":"low"')
+      expect(bodies[0]).not.toContain('thinkingBudget')
+      expect(bodies[0]).toContain('"maxOutputTokens":8000')
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  it('memberi pesan jelas saat JSON rancangan terpotong', async () => {
+    const dataset = await miniDataset()
+    const original = globalThis.fetch
+    globalThis.fetch = (async () => sseResponse('{"name": "Terpotong", "widgets": [')) as typeof fetch
+    try {
+      await expect(generateDashboardPlan({ dataset, apiKey: 'test', description: '' })).rejects.toThrow('tidak lengkap')
+    } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  it('advisor memakai thinkingLevel low dan budget token di atas thinking bawaan', async () => {
+    const dataset = await miniDataset()
+    const { dashboard } = buildDashboardFromPlan({ name: 'Uji', widgets: [{ kind: 'kpi', title: 'Total', metric: 'sum', fieldId: 'col_1', numberFormat: 'default' }] }, dataset)
+    const bodies: string[] = []
+    const original = globalThis.fetch
+    globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+      bodies.push(typeof init?.body === 'string' ? init.body : '')
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Insight: total 210.' }] } }] }), { status: 200 })
+    }) as typeof fetch
+    try {
+      const advice = await requestAiDashboardAdvice(dataset, dashboard, 'test')
+      expect(advice).toContain('Insight')
+      expect(bodies[0]).toContain('"thinkingLevel":"low"')
+      expect(bodies[0]).not.toContain('thinkingBudget')
+      expect(bodies[0]).toContain('"maxOutputTokens":2000')
+    } finally {
+      globalThis.fetch = original
     }
   })
 })

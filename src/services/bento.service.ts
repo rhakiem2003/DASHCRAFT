@@ -4,7 +4,7 @@ export const BENTO_COLUMNS = 12
 export const BENTO_CELL = 104
 export const BENTO_GAP = 16
 export const BENTO_MAX_H = 4
-const BENTO_HEADER = 60
+const BENTO_HEADER = 44
 const BENTO_DESC = 34
 
 export const BENTO_PRESET_OPTIONS: Array<{ id: BentoPresetId; label: string; hint: string }> = [
@@ -73,11 +73,23 @@ export interface BentoPlacement {
  * setiap baris terisi penuh 12 kolom (kartu terakhir melebar mengisi sisa),
  * semua kartu dalam satu baris sama tinggi, dan tidak ada celah antar baris.
  * KPI menjadi strip rata di atas; grafik dikemas berpasangan dengan hero +
- * pendamping sesuai preset. Drag/resize mengubah urutan/petunjuk ukuran,
+ * pendamping sesuai preset. Tukar posisi/resize mengubah urutan/petunjuk ukuran,
  * lalu komposisi dihitung ulang sehingga grid tetap rapi.
  */
 export function composeBentoLayout(widgets: DashboardWidget[], preset: BentoPresetId): Map<string, BentoPlacement> {
   const placements = new Map<string, BentoPlacement>()
+
+  // Layout tersimpan dari BentoBuilder membawa posisi terpaku untuk semua widget;
+  // hormati susunan itu apa adanya alih-alih menghitung ulang komposisi preset.
+  const pinned = widgets.map((widget) => sanitizeBentoSpan(widget.span))
+  if (widgets.length > 0 && pinned.every((span) => span?.colStart !== undefined && span?.rowStart !== undefined)) {
+    widgets.forEach((widget, index) => {
+      const span = pinned[index]!
+      placements.set(widget.id, { w: span.w, h: span.h, colStart: span.colStart!, rowStart: span.rowStart! })
+    })
+    return placements
+  }
+
   const kpis = widgets.filter((widget) => widget.kind === 'kpi')
   const charts = widgets.filter((widget) => widget.kind === 'chart')
 
@@ -149,4 +161,21 @@ export function applyBentoPreset(widgets: DashboardWidget[], preset: BentoPreset
       : presetSpanFor('chart', chartIndex++, preset)
     return { ...widget, span }
   })
+}
+
+/**
+ * Menukar slot dua kartu: posisi array, urutan, dan (mode grid) span dipertukarkan
+ * sehingga komposisi terpaku tetap bebas tumpang tindih. Posisi array ikut ditukar
+ * karena store menomori ulang `order` berdasarkan index; mode stacked hanya menukar urutan.
+ */
+export function swapWidgetSlots(widgets: DashboardWidget[], aId: string, bId: string, stacked = false): DashboardWidget[] {
+  const aIndex = widgets.findIndex((widget) => widget.id === aId)
+  const bIndex = widgets.findIndex((widget) => widget.id === bId)
+  if (aIndex === -1 || bIndex === -1 || aIndex === bIndex) return widgets
+  const a = widgets[aIndex]
+  const b = widgets[bIndex]
+  const next = [...widgets]
+  next[aIndex] = { ...b, order: aIndex, span: stacked ? b.span : a.span }
+  next[bIndex] = { ...a, order: bIndex, span: stacked ? a.span : b.span }
+  return next
 }

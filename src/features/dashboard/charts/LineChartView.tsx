@@ -51,7 +51,7 @@ export function LineChartView({
 
   return (
     <div className="px-2 pb-3">
-      <ResponsiveContainer width="100%" height={280}>
+      <ResponsiveContainer width="100%" height="100%">
         <LineChart
           data={points}
           margin={{ top: 8, right: 16, bottom: 8, left: 0 }}

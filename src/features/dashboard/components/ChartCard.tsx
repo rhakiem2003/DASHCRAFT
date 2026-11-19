@@ -5,21 +5,11 @@ import type { ActiveFilterState, ChartFilterSelection } from '@/domain/filter.ty
 import { Pencil } from 'lucide-react'
 import { Card } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
-import { CHART_TYPE_LABELS } from '@/services/chart-advisor.service'
 import { makeWidgetCardStyle } from '@/services/dashboard-theme.service'
-import { chartCanStack, chartUsesSeries } from '@/services/widget-validation'
 import { ChartRenderer } from '@/features/dashboard/charts/ChartRenderer'
 import { ChartFilterSubmenu } from './ChartFilterSubmenu'
 import { ChartSizeMenu } from './ChartSizeMenu'
 import { WidgetMenu } from './WidgetMenu'
-
-function seriesNote(widget: ChartWidgetConfig): string {
-  if (widget.chartType === 'heatmap' || !chartUsesSeries(widget.chartType)) return ''
-  if (!widget.seriesFieldId) return ''
-  return widget.stackMode === 'stacked' && chartCanStack(widget.chartType)
-    ? ' · bertumpuk'
-    : ' · per seri'
-}
 
 export function ChartCard({
   widget,
@@ -70,10 +60,6 @@ export function ChartCard({
       <div className="flex items-center justify-between gap-2 px-4 py-3">
         <button type="button" onClick={onEdit} aria-label={`Edit ${widget.title}`} className="group min-w-0 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
           <span className="flex items-center gap-2 text-sm font-semibold text-primary"><span className="truncate">{widget.title}</span><Pencil className="size-3 shrink-0 text-muted-foreground group-hover:text-brand" /></span>
-          <span className="block text-[11px] text-muted-foreground">
-            {CHART_TYPE_LABELS[widget.chartType]}
-            {seriesNote(widget)}
-          </span>
         </button>
         <div className="flex shrink-0 items-center" onClick={(event) => event.stopPropagation()}>
           <ChartSizeMenu value={widget.layoutSize ?? 'medium'} onChange={onResize} />

@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
-import { GripVertical } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
+import { ArrowLeftRight } from 'lucide-react'
+import { toast } from 'sonner'
 import type { DatasetColumn, DatasetRow } from '@/domain/dataset.types'
 import type { BentoPresetId, BentoSpan, ChartLayoutSize, ChartWidgetConfig, DashboardWidget, KpiWidgetConfig } from '@/domain/dashboard.types'
 import type { ActiveFilterState, ChartFilterSelection } from '@/domain/filter.types'
 import { cn } from '@/lib/utils'
-import { BENTO_CELL, BENTO_COLUMNS, BENTO_GAP, bentoChartHeight, clampSpan, composeBentoLayout, effectiveSpan, type BentoPlacement } from '@/services/bento.service'
+import { BENTO_CELL, BENTO_COLUMNS, BENTO_GAP, bentoChartHeight, clampSpan, composeBentoLayout, effectiveSpan, swapWidgetSlots, type BentoPlacement } from '@/services/bento.service'
 import { ChartCard } from './ChartCard'
 import { KpiCard } from './KpiCard'
 
@@ -28,6 +29,7 @@ interface BentoGridProps {
   onSpanChange: (widget: DashboardWidget, span: BentoSpan) => void
   fit?: boolean
   stacked?: boolean
+  compact?: boolean
 }
 
 interface ResizeSession {
@@ -59,11 +61,22 @@ export function BentoGrid({
   onSpanChange,
   fit = false,
   stacked = false,
+  compact = false,
 }: BentoGridProps) {
   const gridRef = useRef<HTMLDivElement>(null)
   const resizeRef = useRef<ResizeSession | null>(null)
-  const [dragId, setDragId] = useState<string | null>(null)
-  const [overId, setOverId] = useState<string | null>(null)
+  const [swapSourceId, setSwapSourceId] = useState<string | null>(null)
+  const activeSourceId = editMode ? swapSourceId : null
+  const swapSource = activeSourceId ? widgets.find((widget) => widget.id === activeSourceId) : undefined
+
+  useEffect(() => {
+    if (!editMode) return
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === 'Escape') setSwapSourceId(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [editMode])
   const placements = useMemo(() => {
     if (!stacked) return composeBentoLayout(widgets, preset)
     const stackedPlacements = new Map<string, BentoPlacement>()
@@ -77,16 +90,40 @@ export function BentoGrid({
     for (const span of placements.values()) rows = Math.max(rows, span.rowStart + span.h - 1)
     return Math.max(1, rows)
   }, [placements])
+  const rowTemplate = useMemo(() => {
+    if (!fit) return undefined
+    const kpiRows = new Set<number>()
+    widgets.forEach((widget) => {
+      if (widget.kind !== 'kpi') return
+      const span = placements.get(widget.id)
+      if (!span) return
+      for (let r = span.rowStart; r < span.rowStart + span.h; r += 1) kpiRows.add(r)
+    })
+    const tracks: string[] = []
+    for (let r = 1; r <= rowCount; r += 1) {
+      tracks.push(kpiRows.has(r) ? '96px' : `minmax(${compact ? 56 : 64}px, 1fr)`)
+    }
+    return tracks.join(' ')
+  }, [fit, compact, widgets, placements, rowCount])
 
-  function handleDrop(targetId: string) {
-    if (!dragId || dragId === targetId) return
-    const from = widgets.findIndex((widget) => widget.id === dragId)
-    const to = widgets.findIndex((widget) => widget.id === targetId)
-    if (from === -1 || to === -1) return
-    const next = [...widgets]
-    const [moved] = next.splice(from, 1)
-    next.splice(to, 0, moved)
-    onWidgetsChange(next)
+  function handleSwapPick(id: string) {
+    if (!activeSourceId) {
+      setSwapSourceId(id)
+      return
+    }
+    if (activeSourceId === id) {
+      setSwapSourceId(null)
+      return
+    }
+    const source = widgets.find((widget) => widget.id === activeSourceId)
+    const target = widgets.find((widget) => widget.id === id)
+    const previous = widgets
+    onWidgetsChange(swapWidgetSlots(widgets, activeSourceId, id, stacked))
+    setSwapSourceId(null)
+    toast('Posisi kartu ditukar', {
+      description: source && target ? `${source.title} ↔ ${target.title}` : undefined,
+      action: { label: 'Urungkan', onClick: () => onWidgetsChange(previous) },
+    })
   }
 
   function startResize(event: ReactPointerEvent<HTMLButtonElement>, widget: DashboardWidget) {
@@ -94,9 +131,12 @@ export function BentoGrid({
     event.stopPropagation()
     const grid = gridRef.current
     if (!grid) return
-    const cellW = (grid.getBoundingClientRect().width - (BENTO_COLUMNS - 1) * BENTO_GAP) / BENTO_COLUMNS
+    const cs = getComputedStyle(grid)
+    const contentW = grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)
+    const contentH = grid.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom)
+    const cellW = (contentW - (BENTO_COLUMNS - 1) * BENTO_GAP) / BENTO_COLUMNS
     const cellH = fit
-      ? (grid.getBoundingClientRect().height - (rowCount - 1) * BENTO_GAP) / rowCount + BENTO_GAP
+      ? (contentH - (rowCount - 1) * BENTO_GAP) / rowCount + BENTO_GAP
       : BENTO_CELL + BENTO_GAP
     resizeRef.current = {
       id: widget.id,
@@ -128,16 +168,41 @@ export function BentoGrid({
   }
 
   return (
-    <div
-      ref={gridRef}
-      className={cn('dashboard-bento-grid mt-4 grid', editMode && 'bento-edit-mode')}
-      style={{
-        gridTemplateColumns: stacked ? 'minmax(0, 1fr)' : `repeat(${BENTO_COLUMNS}, minmax(0, 1fr))`,
-        gridTemplateRows: fit ? `repeat(${rowCount}, minmax(56px, 1fr))` : undefined,
-        gridAutoRows: fit ? undefined : `${BENTO_CELL}px`,
-        gap: `${BENTO_GAP}px`,
-      }}
-    >
+    <>
+      {editMode ? (
+        <div
+          role="status"
+          className="mt-4 flex flex-wrap items-center gap-2.5 rounded-xl border border-brand/40 bg-brand-soft/60 px-3.5 py-2.5 text-xs text-foreground"
+        >
+          <ArrowLeftRight className="size-4 shrink-0 text-brand" aria-hidden="true" />
+          {swapSource ? (
+            <span className="min-w-0">
+              <strong className="font-semibold">{swapSource.title}</strong> dipilih sebagai kartu pertama. Klik ikon tukar pada kartu kedua untuk menukar posisinya.
+            </span>
+          ) : (
+            <span>Klik ikon tukar pada dua kartu untuk menukar posisi{stacked ? '' : ' dan ukurannya'}. Esc untuk membatalkan.</span>
+          )}
+          {swapSource ? (
+            <button
+              type="button"
+              onClick={() => setSwapSourceId(null)}
+              className="ml-auto shrink-0 rounded-md border border-border bg-card px-2 py-1 text-[11px] font-medium hover:border-brand/50"
+            >
+              Batal
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      <div
+        ref={gridRef}
+        className={cn('dashboard-bento-grid grid', editMode ? 'mt-3' : 'mt-4', editMode && 'bento-edit-mode')}
+        style={{
+          gridTemplateColumns: stacked ? 'minmax(0, 1fr)' : `repeat(${BENTO_COLUMNS}, minmax(0, 1fr))`,
+          gridTemplateRows: rowTemplate,
+          gridAutoRows: fit ? undefined : `${BENTO_CELL}px`,
+          gap: `${BENTO_GAP}px`,
+        }}
+      >
       {widgets.map((widget, index) => {
         const span = placements.get(widget.id) ?? { ...effectiveSpan(widget), colStart: 1, rowStart: 1 }
         const style = {
@@ -155,39 +220,24 @@ export function BentoGrid({
             className={cn(
               'bento-cell relative min-w-0',
               editMode && 'bento-editing',
-              dragId === widget.id && 'bento-dragging',
-              overId === widget.id && dragId !== widget.id && 'bento-drop-target',
+              activeSourceId === widget.id && 'bento-swap-source',
             )}
             style={style}
-            draggable={editMode}
-            onDragStart={(event) => {
-              if (!editMode) return
-              event.dataTransfer.setData('text/plain', widget.id)
-              event.dataTransfer.effectAllowed = 'move'
-              setDragId(widget.id)
-            }}
-            onDragOver={(event) => {
-              if (!editMode || !dragId) return
-              event.preventDefault()
-              event.dataTransfer.dropEffect = 'move'
-              if (overId !== widget.id) setOverId(widget.id)
-            }}
-            onDrop={(event) => {
-              if (!editMode) return
-              event.preventDefault()
-              handleDrop(widget.id)
-              setDragId(null)
-              setOverId(null)
-            }}
-            onDragEnd={() => {
-              setDragId(null)
-              setOverId(null)
-            }}
           >
             {editMode ? (
-              <span className="bento-drag-handle" aria-hidden="true">
-                <GripVertical className="size-4" />
-              </span>
+              <button
+                type="button"
+                aria-label={`Tukar posisi ${widget.title}`}
+                aria-pressed={activeSourceId === widget.id}
+                title={activeSourceId === widget.id ? 'Klik lagi untuk membatalkan pilihan' : 'Tukar posisi kartu ini dengan kartu lain'}
+                className="bento-swap-handle"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  handleSwapPick(widget.id)
+                }}
+              >
+                <ArrowLeftRight className="size-4" />
+              </button>
             ) : null}
 
             {widget.kind === 'kpi' ? (
@@ -242,6 +292,7 @@ export function BentoGrid({
           </div>
         )
       })}
-    </div>
+      </div>
+    </>
   )
 }

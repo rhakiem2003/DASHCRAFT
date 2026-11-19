@@ -9,7 +9,6 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Button } from '@/components/ui/button'
 import { DashboardHeader } from '../components/DashboardHeader'
 import { DashboardVisualGrid } from '../components/DashboardVisualGrid'
-import { BentoToolbar } from '../components/BentoToolbar'
 import { WidgetEditorPanel } from '../components/WidgetEditorPanel'
 import { WidgetCodeDialog } from '../components/WidgetCodeDialog'
 import { TimelineSlicer } from '../components/TimelineSlicer'
@@ -21,6 +20,9 @@ import { useDashboardWorkspace } from '../hooks/useDashboardWorkspace'
 import { useDashboardStore } from '@/state/dashboard-store'
 import { useMediaQuery } from '@/lib/use-media-query'
 import { applyBentoPreset } from '@/services/bento.service'
+import { applyTilesToWidgets } from '@/features/bento-builder/bento-builder.service'
+import { saveWorkspace } from '@/db/persistence.service'
+import type { BentoLayoutDoc } from '@/domain/bento-builder.types'
 import { isAutoChartReason } from '@/services/recommendation.service'
 import type { BentoPresetId, BentoSpan, DashboardWidget } from '@/domain/dashboard.types'
 
@@ -72,7 +74,7 @@ export function DashboardBuilderPage() {
   useEffect(() => {
     const current = workspace.dashboard
     if (!current || current.layout?.mode !== 'bento') return
-    const legacy = current.widgets.some((widget) => widget.span?.colStart !== undefined || widget.span?.rowStart !== undefined)
+    const legacy = !current.layout?.pinned && current.widgets.some((widget) => widget.span?.colStart !== undefined || widget.span?.rowStart !== undefined)
     if (!legacy) return
     workspace.setWidgets(applyBentoPreset(workspace.orderedWidgets, current.layout?.preset ?? 'default'))
   }, [workspace.dashboard?.id, workspace.dashboard?.layout?.mode])
@@ -184,6 +186,23 @@ export function DashboardBuilderPage() {
     workspace.updateWidget({ ...widget, span })
   }
 
+  async function handleApplySavedLayout(layout: BentoLayoutDoc) {
+    try {
+      const widgets = applyTilesToWidgets(layout.tiles, workspace.orderedWidgets)
+      const next = {
+        ...dashboard,
+        widgets,
+        layout: { mode: 'bento' as const, preset: 'default' as const, pinned: true, savedLayoutId: layout.id },
+      }
+      const saved = await saveWorkspace({ dataset, dashboard: next, filterState: workspace.filterState })
+      store.loadWorkspace(dataset, saved, workspace.filterState)
+      setBentoEditMode(false)
+      toast.success(`Layout "${layout.name}" diterapkan`)
+    } catch {
+      toast.error('Gagal menerapkan layout tersimpan.')
+    }
+  }
+
   return (
     <PageContainer wide>
       <div ref={exportRef} className="dashboard-workspace" data-theme={theme} data-canvas-tone={canvasTone === 'light' ? undefined : canvasTone} style={customThemeStyle}>
@@ -234,20 +253,18 @@ export function DashboardBuilderPage() {
           onExport={(format, pdfLayout) => void exportState.exportAs(format, pdfLayout)}
           layoutMode={layoutMode}
           onLayoutModeChange={handleLayoutModeChange}
+          bentoPreset={bentoPreset}
+          onPresetChange={handleBentoPresetChange}
+          onBentoReset={handleBentoReset}
           bentoEditMode={bentoEditMode}
           onBentoEditModeChange={setBentoEditMode}
+          activeSavedLayoutId={dashboard.layout?.savedLayoutId}
+          onApplySavedLayout={(layout) => void handleApplySavedLayout(layout)}
           onCreateDashboard={handleCreateDashboard}
           timelineAvailable={dateFilters.length > 0}
           timelineOpen={timelineOpen}
           timelineActive={timelineActive}
           onTimelineToggle={() => setTimelineOpen((open) => !open)}
-        />
-
-        <BentoToolbar
-          mode={layoutMode}
-          preset={bentoPreset}
-          onPresetChange={handleBentoPresetChange}
-          onReset={handleBentoReset}
         />
 
         {timelineOpen && dateFilters.map((filter) => (
@@ -293,6 +310,7 @@ export function DashboardBuilderPage() {
             onBentoSpanChange={handleBentoSpanChange}
             fit={fit}
             stacked={stacked}
+            compact={exportState.busy === 'pdf'}
           />
         )}
         </div>

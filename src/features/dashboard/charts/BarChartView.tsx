@@ -30,7 +30,7 @@ export function BarChartView({
 }: ChartViewProps & { colorByCategory?: boolean }) {
   return (
     <div className="px-2 pb-3">
-      <ResponsiveContainer width="100%" height={280}>
+      <ResponsiveContainer width="100%" height="100%">
         <BarChart
           data={points}
           layout="vertical"

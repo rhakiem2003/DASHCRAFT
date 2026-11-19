@@ -1,7 +1,9 @@
 import { Link } from 'react-router-dom'
+import { useLiveQuery } from 'dexie-react-hooks'
 import {
   ArrowLeft,
   ArrowRight,
+  Bookmark,
   CalendarDays,
   Check,
   ChevronDown,
@@ -14,17 +16,23 @@ import {
   Loader2,
   PencilRuler,
   Plus,
+  RotateCcw,
   Rows3,
   Save,
 } from 'lucide-react'
 import type { ExportFormat } from '@/services/export.service'
 import type { PdfLayout } from '@/services/export.service'
+import type { BentoPresetId } from '@/domain/dashboard.types'
+import type { BentoLayoutDoc } from '@/domain/bento-builder.types'
+import { BENTO_PRESET_OPTIONS } from '@/services/bento.service'
+import { db } from '@/db/database'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
@@ -49,8 +57,13 @@ interface DashboardHeaderProps {
   onExport: (format: ExportFormat, pdfLayout?: PdfLayout) => void
   layoutMode: 'flow' | 'bento'
   onLayoutModeChange: (mode: 'flow' | 'bento') => void
+  bentoPreset: BentoPresetId
+  onPresetChange: (preset: BentoPresetId) => void
+  onBentoReset: () => void
   bentoEditMode: boolean
   onBentoEditModeChange: (editing: boolean) => void
+  activeSavedLayoutId?: string
+  onApplySavedLayout: (layout: BentoLayoutDoc) => void
   onCreateDashboard: () => void
   timelineAvailable: boolean
   timelineOpen: boolean
@@ -78,15 +91,24 @@ export function DashboardHeader({
   onExport,
   layoutMode,
   onLayoutModeChange,
+  bentoPreset,
+  onPresetChange,
+  onBentoReset,
   bentoEditMode,
   onBentoEditModeChange,
+  activeSavedLayoutId,
+  onApplySavedLayout,
   onCreateDashboard,
   timelineAvailable,
   timelineOpen,
   timelineActive,
   onTimelineToggle,
 }: DashboardHeaderProps) {
+  const savedLayouts = useLiveQuery(() => db.bentoLayouts.orderBy('updatedAt').reverse().toArray(), [])
+  const activeSavedLayout = activeSavedLayoutId ? savedLayouts?.find((layout) => layout.id === activeSavedLayoutId) : undefined
   const saveLabel = isSaving ? 'Menyimpan…' : isDirty ? 'Simpan dashboard' : isPersisted ? 'Dashboard tersimpan' : 'Tersimpan di sesi ini'
+  const presetLabel = BENTO_PRESET_OPTIONS.find((option) => option.id === bentoPreset)?.label ?? 'Default'
+  const bentoLabel = activeSavedLayout ? activeSavedLayout.name : presetLabel
 
   return (
     <>
@@ -121,22 +143,53 @@ export function DashboardHeader({
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="gap-1.5 max-sm:px-2" aria-label={`Mode layout: ${layoutMode === 'flow' ? 'Flow' : 'Bento'}`}>
+            <Button variant="outline" size="sm" className="gap-1.5 max-sm:px-2" aria-label={`Mode layout: ${layoutMode === 'flow' ? 'Flow' : `Bento ${bentoLabel}`}`}>
               {layoutMode === 'flow' ? <Rows3 className="size-4" /> : <LayoutGrid className="size-4" />}
-              <span className="max-sm:hidden">{layoutMode === 'flow' ? 'Flow' : 'Bento'}</span>
+              <span className="max-sm:hidden">{layoutMode === 'flow' ? 'Flow' : `Bento · ${bentoLabel}`}</span>
               <ChevronDown className="size-3.5 opacity-60" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="w-40">
+          <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuLabel className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Bento</DropdownMenuLabel>
+            {BENTO_PRESET_OPTIONS.map((option) => (
+              <DropdownMenuItem key={option.id} title={option.hint} onSelect={() => onPresetChange(option.id)}>
+                <LayoutGrid className="size-3.5" />
+                {option.label}
+                {layoutMode === 'bento' && !activeSavedLayoutId && bentoPreset === option.id ? <Check className="ml-auto size-3.5" /> : null}
+              </DropdownMenuItem>
+            ))}
+            {layoutMode === 'bento' ? (
+              <DropdownMenuItem onSelect={onBentoReset}>
+                <RotateCcw className="size-3.5" />
+                Reset layout
+              </DropdownMenuItem>
+            ) : null}
+            {savedLayouts && savedLayouts.length > 0 ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Layout Tersimpan</DropdownMenuLabel>
+                {savedLayouts.map((layout) => (
+                  <DropdownMenuItem key={layout.id} title={`Terapkan layout "${layout.name}"`} onSelect={() => onApplySavedLayout(layout)}>
+                    <Bookmark className="size-3.5 shrink-0" />
+                    <span className="truncate">{layout.name}</span>
+                    {layoutMode === 'bento' && activeSavedLayoutId === layout.id ? <Check className="ml-auto size-3.5 shrink-0" /> : null}
+                  </DropdownMenuItem>
+                ))}
+              </>
+            ) : null}
+            <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => onLayoutModeChange('flow')}>
               <Rows3 className="size-3.5" />
               Flow
               {layoutMode === 'flow' ? <Check className="ml-auto size-3.5" /> : null}
             </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onLayoutModeChange('bento')}>
-              <LayoutGrid className="size-3.5" />
-              Bento
-              {layoutMode === 'bento' ? <Check className="ml-auto size-3.5" /> : null}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild title="Buka builder susun & tukar tile">
+              <Link to={`/bento-builder?dashboard=${dashboardId}`}>
+                <PencilRuler className="size-3.5" />
+                Bento Builder
+                <ArrowRight className="ml-auto size-3.5 opacity-50" />
+              </Link>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -146,8 +199,8 @@ export function DashboardHeader({
             variant="outline"
             size="icon-sm"
             aria-pressed={bentoEditMode}
-            aria-label={bentoEditMode ? 'Selesai edit layout' : 'Edit layout (geser & ubah ukuran)'}
-            title={bentoEditMode ? 'Selesai edit layout' : 'Edit layout (geser & ubah ukuran)'}
+            aria-label={bentoEditMode ? 'Selesai edit layout' : 'Edit layout (tukar posisi & ubah ukuran)'}
+            title={bentoEditMode ? 'Selesai edit layout' : 'Edit layout (tukar posisi & ubah ukuran)'}
             onClick={() => onBentoEditModeChange(!bentoEditMode)}
             className={cn(bentoEditMode && 'border-brand/50 bg-brand-soft text-brand')}
           >
