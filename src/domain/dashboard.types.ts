@@ -22,6 +22,10 @@ export type BentoPresetId = 'default' | 'besar-kiri' | 'besar-kanan' | 'besar-at
 export interface DashboardLayout {
   mode: 'flow' | 'bento'
   preset?: BentoPresetId
+  /** True when widget pins come from an intentional apply (BentoBuilder), not legacy data. */
+  pinned?: boolean
+  /** Id of the saved BentoBuilder layout currently applied (pinned placements). */
+  savedLayoutId?: string
 }
 
 export interface BaseWidgetConfig {

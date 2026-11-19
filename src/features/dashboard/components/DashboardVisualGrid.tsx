@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { DatasetColumn, DatasetRow } from '@/domain/dataset.types'
 import type { BentoPresetId, BentoSpan, ChartLayoutSize, ChartWidgetConfig, DashboardWidget, KpiWidgetConfig } from '@/domain/dashboard.types'
 import type { ActiveFilterState, ChartFilterSelection } from '@/domain/filter.types'
@@ -30,6 +30,7 @@ interface DashboardVisualGridProps {
   onBentoSpanChange?: (widget: DashboardWidget, span: BentoSpan) => void
   fit?: boolean
   stacked?: boolean
+  compact?: boolean
 }
 
 export function DashboardVisualGrid({
@@ -55,8 +56,32 @@ export function DashboardVisualGrid({
   onBentoSpanChange,
   fit = false,
   stacked = false,
+  compact = false,
 }: DashboardVisualGridProps) {
   const flowLayout = useMemo(() => composeFlowLayout(chartWidgets, stacked), [chartWidgets, stacked])
+
+  // Fit-to-screen: bagi tinggi ruang grafik yang terukur ke tiap baris sehingga
+  // dashboard pas satu layar tanpa scroll, dengan batas bawah agar tetap terbaca.
+  const chartGridRef = useRef<HTMLElement | null>(null)
+  const [chartGridHeight, setChartGridHeight] = useState(0)
+  const flowFit = fit && layoutMode === 'flow'
+  useLayoutEffect(() => {
+    const node = chartGridRef.current
+    if (!flowFit || !node) return
+    const measure = () => setChartGridHeight(node.clientHeight)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [flowFit, chartWidgets.length])
+
+  const flowRowPx = useMemo(() => {
+    const rows = flowLayout.rows
+    const minRow = compact ? 110 : 150
+    if (!flowFit || chartGridHeight <= 0 || rows <= 0) return minRow
+    const gap = 16 // gap-4 pada .dashboard-chart-grid
+    return Math.max(minRow, (chartGridHeight - gap * (rows - 1)) / rows)
+  }, [flowFit, chartGridHeight, flowLayout.rows, compact])
 
   if (layoutMode === 'bento' && onBentoWidgetsChange && onBentoSpanChange) {
     return (
@@ -80,6 +105,7 @@ export function DashboardVisualGrid({
         onSpanChange={onBentoSpanChange}
         fit={fit}
         stacked={stacked}
+        compact={compact}
       />
     )
   }
@@ -112,11 +138,12 @@ export function DashboardVisualGrid({
 
       {chartWidgets.length > 0 ? (
         <section
+          ref={chartGridRef}
           aria-label="Grafik"
           className="dashboard-chart-grid mt-4 grid gap-4"
           style={fit ? {
             gridTemplateColumns: stacked ? 'minmax(0, 1fr)' : 'repeat(12, minmax(0, 1fr))',
-            gridTemplateRows: `repeat(${flowLayout.rows}, minmax(110px, 1fr))`,
+            gridTemplateRows: `repeat(${flowLayout.rows}, ${flowFit ? `${flowRowPx}px` : `minmax(${compact ? 110 : 230}px, 1fr)`})`,
           } : undefined}
         >
           {chartWidgets.map((widget, index) => {

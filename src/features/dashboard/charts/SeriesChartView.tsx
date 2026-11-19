@@ -298,7 +298,7 @@ export function SeriesChartView({
 
   return (
     <div className="px-2 pb-3">
-      <ResponsiveContainer width="100%" height={300}>
+      <ResponsiveContainer width="100%" height="100%">
         {chart()}
       </ResponsiveContainer>
       <ChartTruncationNote

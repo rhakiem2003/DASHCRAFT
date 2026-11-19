@@ -20,7 +20,7 @@ export async function requestAiDashboardAdvice(dataset: Dataset, dashboard: Dash
           ? { kind: widget.kind, title: widget.title, metric: widget.metric, fieldId: widget.fieldId }
           : { kind: widget.kind, title: widget.title, chartType: widget.chartType, categoryFieldId: widget.categoryFieldId, valueFieldId: widget.valueFieldId }) })}\n\nDataset summary:\n${JSON.stringify(buildAiSafeDatasetSummary(dataset))}` }],
       }],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 800 },
+      generationConfig: { temperature: 0.2, maxOutputTokens: 2000, thinkingConfig: { thinkingLevel: 'low' } },
     }),
   })
   if (!response.ok) {
