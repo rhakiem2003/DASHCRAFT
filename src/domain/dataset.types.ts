@@ -8,11 +8,21 @@ export type Aggregation =
   | 'max'
   | 'distinctCount'
 
-export type ChartType = 'bar' | 'line' | 'area' | 'pie' | 'table'
+export type ChartType =
+  | 'column'
+  | 'bar'
+  | 'line'
+  | 'area'
+  | 'pie'
+  | 'combo'
+  | 'scatter'
+  | 'heatmap'
+  | 'histogram'
+  | 'table'
 
 export type DateGroup = 'day' | 'month' | 'year'
 
-export type SourceFileType = 'xlsx' | 'xls' | 'csv'
+export type SourceFileType = 'xlsx' | 'xls' | 'csv' | 'json' | 'pdf' | 'image'
 
 export interface DatasetColumn {
   id: string
@@ -29,6 +39,19 @@ export interface DatasetColumn {
 
 export type DatasetRow = Record<string, unknown>
 
+/**
+ * Structural subset of the File System Access API handle. Declared locally
+ * because lib.dom does not ship showOpenFilePicker types; handles survive
+ * structured clone into IndexedDB on Chromium browsers.
+ */
+export interface LinkedFileHandle {
+  kind: 'file'
+  name: string
+  getFile(): Promise<File>
+  queryPermission?(descriptor?: { mode?: 'read' | 'readwrite' }): Promise<PermissionState>
+  requestPermission?(descriptor?: { mode?: 'read' | 'readwrite' }): Promise<PermissionState>
+}
+
 export interface DatasetWarning {
   code: string
   message: string
@@ -42,6 +65,7 @@ export interface Dataset {
   sourceFileName: string
   sourceFileType: SourceFileType
   sourceSheetName?: string
+  sourceHandle?: LinkedFileHandle
   createdAt: string
   updatedAt: string
   rowCount: number

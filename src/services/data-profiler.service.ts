@@ -40,9 +40,9 @@ function classifyValue(value: unknown): Exclude<ColumnType, 'unknown'> {
   return 'text'
 }
 
-export function inferColumnType(values: unknown[]): InferenceResult {
+export function suggestColumnType(values: unknown[]): InferenceResult | null {
   const nonBlank = values.filter((value) => !isBlank(value))
-  if (nonBlank.length === 0) return { type: 'unknown', confidence: 0 }
+  if (nonBlank.length === 0) return null
 
   const counts: Record<Exclude<ColumnType, 'unknown'>, number> = {
     text: 0,
@@ -58,13 +58,14 @@ export function inferColumnType(values: unknown[]): InferenceResult {
   const entries = Object.entries(counts) as Array<[Exclude<ColumnType, 'unknown'>, number]>
   entries.sort((a, b) => b[1] - a[1])
   const [bestType, bestCount] = entries[0]
-  const confidence = Number((bestCount / nonBlank.length).toFixed(2))
+  return { type: bestType, confidence: Number((bestCount / nonBlank.length).toFixed(2)) }
+}
 
-  if (bestCount / nonBlank.length >= 0.75) {
-    return { type: bestType, confidence }
-  }
-
-  return { type: 'unknown', confidence }
+export function inferColumnType(values: unknown[]): InferenceResult {
+  const suggestion = suggestColumnType(values)
+  if (!suggestion) return { type: 'unknown', confidence: 0 }
+  if (suggestion.confidence >= 0.75) return suggestion
+  return { type: 'unknown', confidence: suggestion.confidence }
 }
 
 export function countTypeMismatches(values: unknown[], type: ColumnType): number {

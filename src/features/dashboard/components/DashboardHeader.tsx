@@ -1,29 +1,46 @@
 import { Link } from 'react-router-dom'
+import { useLiveQuery } from 'dexie-react-hooks'
 import {
   ArrowLeft,
+  ArrowRight,
+  Bookmark,
+  CalendarDays,
+  Check,
   ChevronDown,
   Download,
+  Database,
   FileSpreadsheet,
   FileText,
   Image as ImageIcon,
+  LayoutGrid,
   Loader2,
+  PencilRuler,
+  Plus,
+  RotateCcw,
+  Rows3,
   Save,
 } from 'lucide-react'
 import type { ExportFormat } from '@/services/export.service'
-import { Badge } from '@/components/ui/badge'
+import type { PdfLayout } from '@/services/export.service'
+import type { BentoPresetId } from '@/domain/dashboard.types'
+import type { BentoLayoutDoc } from '@/domain/bento-builder.types'
+import { BENTO_PRESET_OPTIONS } from '@/services/bento.service'
+import { db } from '@/db/database'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
 interface DashboardHeaderProps {
   dashboardName: string
+  dashboardId: string
   datasetId: string
-  sourceFileName: string
   rowCount: number
   widgetCount: number
   filteredRowCount: number
@@ -35,13 +52,29 @@ interface DashboardHeaderProps {
   exportBusy: ExportFormat | null
   canExportImage: boolean
   canExportCsv: boolean
-  onExport: (format: ExportFormat) => void
+  canExportXlsx: boolean
+  canExportPowerBi: boolean
+  onExport: (format: ExportFormat, pdfLayout?: PdfLayout) => void
+  layoutMode: 'flow' | 'bento'
+  onLayoutModeChange: (mode: 'flow' | 'bento') => void
+  bentoPreset: BentoPresetId
+  onPresetChange: (preset: BentoPresetId) => void
+  onBentoReset: () => void
+  bentoEditMode: boolean
+  onBentoEditModeChange: (editing: boolean) => void
+  activeSavedLayoutId?: string
+  onApplySavedLayout: (layout: BentoLayoutDoc) => void
+  onCreateDashboard: () => void
+  timelineAvailable: boolean
+  timelineOpen: boolean
+  timelineActive: boolean
+  onTimelineToggle: () => void
 }
 
 export function DashboardHeader({
   dashboardName,
+  dashboardId,
   datasetId,
-  sourceFileName,
   rowCount,
   widgetCount,
   filteredRowCount,
@@ -53,66 +86,177 @@ export function DashboardHeader({
   exportBusy,
   canExportImage,
   canExportCsv,
+  canExportXlsx,
+  canExportPowerBi,
   onExport,
+  layoutMode,
+  onLayoutModeChange,
+  bentoPreset,
+  onPresetChange,
+  onBentoReset,
+  bentoEditMode,
+  onBentoEditModeChange,
+  activeSavedLayoutId,
+  onApplySavedLayout,
+  onCreateDashboard,
+  timelineAvailable,
+  timelineOpen,
+  timelineActive,
+  onTimelineToggle,
 }: DashboardHeaderProps) {
-  const badgeLabel = isDirty ? 'Belum disimpan' : isPersisted ? 'Tersimpan' : 'Sesi ini'
-  const badgeClass = isDirty
-    ? 'border-warning/30 bg-warning-soft text-warning'
-    : 'border-brand/20 bg-brand-soft text-brand'
+  const savedLayouts = useLiveQuery(() => db.bentoLayouts.orderBy('updatedAt').reverse().toArray(), [])
+  const activeSavedLayout = activeSavedLayoutId ? savedLayouts?.find((layout) => layout.id === activeSavedLayoutId) : undefined
+  const saveLabel = isSaving ? 'Menyimpan…' : isDirty ? 'Simpan dashboard' : isPersisted ? 'Dashboard tersimpan' : 'Tersimpan di sesi ini'
+  const presetLabel = BENTO_PRESET_OPTIONS.find((option) => option.id === bentoPreset)?.label ?? 'Default'
+  const bentoLabel = activeSavedLayout ? activeSavedLayout.name : presetLabel
 
   return (
     <>
-      <Button
-        variant="ghost"
-        size="sm"
-        asChild
-        className="-ml-2"
+      <div className="export-only px-4 pb-2 pt-4">
+        <h1 className="truncate text-xl font-semibold tracking-tight">{dashboardName}</h1>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {rowCount} baris · {hasActiveFilters ? `${filteredRowCount} baris setelah filter` : `${widgetCount} visual`}
+        </p>
+      </div>
+
+      <div
+        className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border/60 px-4 py-2"
         data-export-exclude
       >
-        <Link to={`/data-preview/${datasetId}`}>
-          <ArrowLeft className="size-4" />
-          Data & preview
-        </Link>
-      </Button>
+        <Button variant="ghost" size="sm" asChild className="-ml-2 max-sm:px-2" aria-label="Data & preview">
+          <Link to={`/data-preview/${datasetId}`}>
+            <ArrowLeft className="size-4" />
+            <span className="max-sm:hidden">Data & preview</span>
+          </Link>
+        </Button>
 
-      <div className="mt-3 flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="truncate text-2xl font-semibold tracking-tight">
-              {dashboardName}
-            </h1>
-            <Badge variant="outline" className={badgeClass}>
-              {badgeLabel}
-            </Badge>
-          </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {sourceFileName} · {rowCount} baris ·{' '}
-            {hasActiveFilters
-              ? `${filteredRowCount} baris setelah filter`
-              : `${widgetCount} visual`}
-          </p>
-        </div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={onCreateDashboard}
+          className="gap-1.5 max-sm:px-2"
+          title="Buat dashboard lain dari data yang sama"
+        >
+          <Plus className="size-4" />
+          <span className="max-sm:hidden">Dashboard baru</span>
+        </Button>
 
-        <div className="flex shrink-0 items-center gap-2" data-export-exclude>
-          <Button variant="outline" onClick={onSave} disabled={!isDirty || isSaving}>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="gap-1.5 max-sm:px-2" aria-label={`Mode layout: ${layoutMode === 'flow' ? 'Flow' : `Bento ${bentoLabel}`}`}>
+              {layoutMode === 'flow' ? <Rows3 className="size-4" /> : <LayoutGrid className="size-4" />}
+              <span className="max-sm:hidden">{layoutMode === 'flow' ? 'Flow' : `Bento · ${bentoLabel}`}</span>
+              <ChevronDown className="size-3.5 opacity-60" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuLabel className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Bento</DropdownMenuLabel>
+            {BENTO_PRESET_OPTIONS.map((option) => (
+              <DropdownMenuItem key={option.id} title={option.hint} onSelect={() => onPresetChange(option.id)}>
+                <LayoutGrid className="size-3.5" />
+                {option.label}
+                {layoutMode === 'bento' && !activeSavedLayoutId && bentoPreset === option.id ? <Check className="ml-auto size-3.5" /> : null}
+              </DropdownMenuItem>
+            ))}
+            {layoutMode === 'bento' ? (
+              <DropdownMenuItem onSelect={onBentoReset}>
+                <RotateCcw className="size-3.5" />
+                Reset layout
+              </DropdownMenuItem>
+            ) : null}
+            {savedLayouts && savedLayouts.length > 0 ? (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Layout Tersimpan</DropdownMenuLabel>
+                {savedLayouts.map((layout) => (
+                  <DropdownMenuItem key={layout.id} title={`Terapkan layout "${layout.name}"`} onSelect={() => onApplySavedLayout(layout)}>
+                    <Bookmark className="size-3.5 shrink-0" />
+                    <span className="truncate">{layout.name}</span>
+                    {layoutMode === 'bento' && activeSavedLayoutId === layout.id ? <Check className="ml-auto size-3.5 shrink-0" /> : null}
+                  </DropdownMenuItem>
+                ))}
+              </>
+            ) : null}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => onLayoutModeChange('flow')}>
+              <Rows3 className="size-3.5" />
+              Flow
+              {layoutMode === 'flow' ? <Check className="ml-auto size-3.5" /> : null}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild title="Buka builder susun & tukar tile">
+              <Link to={`/bento-builder?dashboard=${dashboardId}`}>
+                <PencilRuler className="size-3.5" />
+                Bento Builder
+                <ArrowRight className="ml-auto size-3.5 opacity-50" />
+              </Link>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+
+        {layoutMode === 'bento' ? (
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-pressed={bentoEditMode}
+            aria-label={bentoEditMode ? 'Selesai edit layout' : 'Edit layout (tukar posisi & ubah ukuran)'}
+            title={bentoEditMode ? 'Selesai edit layout' : 'Edit layout (tukar posisi & ubah ukuran)'}
+            onClick={() => onBentoEditModeChange(!bentoEditMode)}
+            className={cn(bentoEditMode && 'border-brand/50 bg-brand-soft text-brand')}
+          >
+            <PencilRuler className="size-4" />
+          </Button>
+        ) : null}
+
+        {timelineAvailable ? (
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-pressed={timelineOpen}
+            aria-label={timelineOpen ? 'Sembunyikan timeline tanggal' : 'Tampilkan timeline tanggal'}
+            title={timelineOpen ? 'Sembunyikan timeline tanggal' : 'Tampilkan timeline tanggal'}
+            onClick={onTimelineToggle}
+            className={cn(
+              timelineOpen && 'border-brand/50 bg-brand-soft text-brand',
+              !timelineOpen && timelineActive && 'border-brand/40 text-brand',
+            )}
+          >
+            <CalendarDays className="size-4" />
+          </Button>
+        ) : null}
+
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-1.5">
+          <Button
+            variant={isDirty ? 'default' : 'outline'}
+            size="icon-sm"
+            onClick={onSave}
+            disabled={!isDirty || isSaving}
+            aria-label={saveLabel}
+            title={saveLabel}
+          >
             {isSaving ? (
               <Loader2 className="size-4 animate-spin" />
-            ) : (
+            ) : isDirty ? (
               <Save className="size-4" />
+            ) : (
+              <Check className="size-4" />
             )}
-            {isSaving ? 'Menyimpan…' : 'Simpan'}
           </Button>
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" disabled={exportBusy !== null}>
+              <Button
+                variant="outline"
+                size="icon-sm"
+                disabled={exportBusy !== null}
+                aria-label={exportBusy ? 'Mengekspor…' : 'Ekspor'}
+                title={exportBusy ? 'Mengekspor…' : 'Ekspor'}
+              >
                 {exportBusy ? (
                   <Loader2 className="size-4 animate-spin" />
                 ) : (
                   <Download className="size-4" />
                 )}
-                {exportBusy ? 'Mengekspor…' : 'Ekspor'}
-                <ChevronDown className="size-3.5 text-muted-foreground" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-52">
@@ -125,10 +269,17 @@ export function DashboardHeader({
               </DropdownMenuItem>
               <DropdownMenuItem
                 disabled={!canExportImage || exportBusy !== null}
-                onSelect={() => onExport('pdf')}
+                onSelect={() => onExport('pdf', 'desktop')}
               >
                 <FileText className="size-3.5" />
-                Ekspor PDF
+                PDF A4 · Desktop (default)
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!canExportImage || exportBusy !== null}
+                onSelect={() => onExport('pdf', 'mobile')}
+              >
+                <FileText className="size-3.5" />
+                PDF A4 · Mobile
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
@@ -138,8 +289,30 @@ export function DashboardHeader({
                 <FileSpreadsheet className="size-3.5" />
                 Unduh CSV
               </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={!canExportXlsx || exportBusy !== null}
+                onSelect={() => onExport('xlsm')}
+              >
+                <FileSpreadsheet className="size-3.5" />
+                Excel dashboard (.xlsm)
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                disabled={!canExportPowerBi || exportBusy !== null}
+                onSelect={() => onExport('pbip')}
+              >
+                <Database className="size-3.5" />
+                Power BI Project (PBIP ZIP)
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+
+          <Button variant="ghost" size="sm" asChild className="-mr-2">
+            <Link to={`/insight/${dashboardId}`}>
+              Insight
+              <ArrowRight className="size-4" />
+            </Link>
+          </Button>
         </div>
       </div>
     </>

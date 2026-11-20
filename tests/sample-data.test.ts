@@ -147,19 +147,27 @@ describe('rekomendasi dashboard otomatis', () => {
     expect(recommendation.kpis).toHaveLength(4)
     expect(recommendation.kpis[0].metric).toBe('count')
     expect(recommendation.kpis.map((kpi) => kpi.title)).toContain('Total Revenue')
-    expect(recommendation.charts).toHaveLength(3)
+    expect(recommendation.charts).toHaveLength(5)
 
-    const [trend, comparison, proportion] = recommendation.charts
+    const [trend, comparison, proportion, ranking, matrix] = recommendation.charts
     expect(trend.chartType).toBe('line')
     expect(trend.categoryFieldId).toBe(column('Tanggal').id)
     expect(trend.dateGroup).toBe('month')
     expect(trend.valueFieldId).toBe(column('Revenue').id)
 
-    expect(comparison.chartType).toBe('bar')
+    expect(comparison.chartType).toBe('column')
     expect(comparison.categoryFieldId).toBe(column('Cabang').id)
 
     expect(proportion.chartType).toBe('pie')
     expect(proportion.categoryFieldId).toBe(column('Kategori').id)
+
+    expect(ranking.chartType).toBe('bar')
+    expect(ranking.categoryFieldId).toBe(column('Produk').id)
+    expect(ranking.limit).toBe(5)
+
+    expect(matrix.chartType).toBe('heatmap')
+    expect(matrix.categoryFieldId).toBe(column('Cabang').id)
+    expect(matrix.seriesFieldId).toBe(column('Kategori').id)
   })
 
   it('menurunkan filter kategori yang relevan dan filter tanggal', () => {

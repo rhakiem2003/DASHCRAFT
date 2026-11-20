@@ -1,5 +1,6 @@
 import type { Dataset, DatasetColumn } from '@/domain/dataset.types'
 import type {
+  ChartRecommendation,
   ChartWidgetConfig,
   Dashboard,
   DashboardWidget,
@@ -7,6 +8,7 @@ import type {
 } from '@/domain/dashboard.types'
 import { deriveFilterConfigs } from '@/services/filter.service'
 import { buildRecommendation } from '@/services/recommendation.service'
+import { defaultColorMode } from '@/services/widget-validation'
 
 export function reindexWidgets(widgets: DashboardWidget[]): DashboardWidget[] {
   return widgets.map((widget, index) => ({ ...widget, order: index }))
@@ -40,16 +42,34 @@ export function createDefaultChartWidget(
   return {
     id: crypto.randomUUID(),
     kind: 'chart',
+    layoutSize: 'medium',
     title: 'Grafik Baru',
     visible: true,
     order,
     chartType: 'bar',
+    colorMode: defaultColorMode('bar', categoryColumn?.type),
     categoryFieldId: categoryColumn?.id,
     valueFieldId: numericColumn?.id,
     aggregation: numericColumn ? 'sum' : 'count',
     dateGroup: 'month',
     sort: 'descending',
     limit: 10,
+  }
+}
+
+export function createChartWidgetFromRecommendation(
+  recommendation: ChartRecommendation,
+  order: number,
+): ChartWidgetConfig {
+  const { title, reason, ...spec } = recommendation
+  return {
+    ...spec,
+    id: crypto.randomUUID(),
+    kind: 'chart',
+    layoutSize: 'medium',
+    title,
+    visible: true,
+    order,
   }
 }
 
@@ -69,21 +89,9 @@ export function createDashboardFromDataset(dataset: Dataset): Dashboard {
     numberFormat: kpi.numberFormat,
   }))
 
-  const chartWidgets: DashboardWidget[] = recommendation.charts.map((chart, index) => ({
-    id: crypto.randomUUID(),
-    kind: 'chart',
-    title: chart.title,
-    description: chart.reason,
-    visible: true,
-    order: kpiWidgets.length + index,
-    chartType: chart.chartType,
-    categoryFieldId: chart.categoryFieldId,
-    valueFieldId: chart.valueFieldId,
-    aggregation: chart.aggregation,
-    dateGroup: chart.dateGroup,
-    sort: chart.sort,
-    limit: chart.limit,
-  }))
+  const chartWidgets: DashboardWidget[] = recommendation.charts.map((chart, index) =>
+    createChartWidgetFromRecommendation(chart, kpiWidgets.length + index),
+  )
 
   return {
     id: crypto.randomUUID(),

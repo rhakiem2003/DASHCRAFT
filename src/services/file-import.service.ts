@@ -2,10 +2,16 @@ import type { WorkBook } from 'xlsx'
 import type { Dataset, SourceFileType } from '@/domain/dataset.types'
 import { normalizeSheet } from './data-normalizer.service'
 import { profileColumns, refreshLabelWarnings } from './data-profiler.service'
+import {
+  decryptOfficeFile,
+  hasOoxmlEncryption,
+  isCfbFile,
+  OfficeCryptoError,
+} from './office-crypto.service'
 
 const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024
 export const MAX_FILE_SIZE_LABEL = '50 MB'
-export const ACCEPTED_EXTENSIONS = ['.xlsx', '.xls', '.csv'] as const
+export const ACCEPTED_EXTENSIONS = ['.xlsx', '.xls', '.csv', '.json', '.pdf', '.jpg', '.jpeg', '.png'] as const
 
 type SpreadsheetEngine = typeof import('xlsx')
 
@@ -26,6 +32,14 @@ export type ImportErrorCode =
   | 'no-sheets'
   | 'empty-sheet'
   | 'no-rows'
+  | 'password-required'
+  | 'wrong-password'
+  | 'unsupported-encryption'
+
+const PASSWORD_REQUIRED_MESSAGE = 'File ini dilindungi password. Masukkan password untuk membuka datanya.'
+const WRONG_PASSWORD_MESSAGE = 'Password salah. Periksa lagi password file ini.'
+const UNSUPPORTED_ENCRYPTION_MESSAGE =
+  'Metode proteksi file ini tidak didukung di browser. Simpan ulang file sebagai XLSX dengan proteksi password standar Excel, atau hapus proteksinya.'
 
 export class ImportError extends Error {
   readonly code: ImportErrorCode
@@ -42,6 +56,9 @@ function getFileType(fileName: string): SourceFileType | null {
   if (lower.endsWith('.xlsx')) return 'xlsx'
   if (lower.endsWith('.xls')) return 'xls'
   if (lower.endsWith('.csv')) return 'csv'
+  if (lower.endsWith('.json')) return 'json'
+  if (lower.endsWith('.pdf')) return 'pdf'
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.png')) return 'image'
   return null
 }
 
@@ -50,7 +67,7 @@ export function validateFile(file: File): SourceFileType {
   if (!fileType) {
     throw new ImportError(
       'unsupported-type',
-      'Format file tidak didukung. Gunakan file .xlsx, .xls, atau .csv.',
+      'Format file tidak didukung. Gunakan XLS, XLSX, CSV, JSON, PDF, JPG, atau PNG.',
     )
   }
   if (file.size > MAX_FILE_SIZE_BYTES) {
@@ -65,29 +82,57 @@ export function validateFile(file: File): SourceFileType {
   return fileType
 }
 
-export async function parseWorkbook(file: File): Promise<WorkBook> {
+function asImportError(error: unknown, hasPassword: boolean): ImportError {
+  if (error instanceof ImportError) return error
+  if (error instanceof OfficeCryptoError) return new ImportError(error.code, error.message)
+  const message = error instanceof Error ? error.message : String(error)
+  if (/password is incorrect/i.test(message)) return new ImportError('wrong-password', WRONG_PASSWORD_MESSAGE)
+  if (/password.?protected/i.test(message)) {
+    return hasPassword
+      ? new ImportError('unsupported-encryption', UNSUPPORTED_ENCRYPTION_MESSAGE)
+      : new ImportError('password-required', PASSWORD_REQUIRED_MESSAGE)
+  }
+  if (/encryption scheme unsupported/i.test(message)) {
+    return new ImportError('unsupported-encryption', UNSUPPORTED_ENCRYPTION_MESSAGE)
+  }
+  return new ImportError('corrupted-file', 'File tidak dapat dibaca. Pastikan file tidak rusak dan formatnya benar.')
+}
+
+export async function parseWorkbook(file: File, password?: string): Promise<WorkBook> {
   const buffer = await file.arrayBuffer()
   if (buffer.byteLength === 0) {
     throw new ImportError('empty-file', 'File kosong atau tidak dapat dibaca.')
   }
 
   const XLSX = await loadEngine()
+  const fileType = getFileType(file.name)
+  let source: ArrayBuffer | Uint8Array = buffer
+
+  // Modern Excel protection wraps the XLSX zip inside an encrypted CFB container.
+  // SheetJS CE cannot decrypt it, so detect and unlock it before parsing.
+  if ((fileType === 'xlsx' || fileType === 'xls') && isCfbFile(buffer) && await hasOoxmlEncryption(buffer)) {
+    if (!password) throw new ImportError('password-required', PASSWORD_REQUIRED_MESSAGE)
+    try {
+      source = await decryptOfficeFile(buffer, password)
+    } catch (error) {
+      throw asImportError(error, true)
+    }
+  }
+
   let workbook: WorkBook
   try {
     // SheetJS guesses CSV cell types with US locale and Excel formula rules, which
     // turns "1.234" into 1.234, "03/01/2026" into 1 March, and "=1+1" into a
     // valueless formula. Keep CSV cells as text so the Indonesian-aware profiler
     // decides the type. XLSX/XLS already carry real cell types and ignore this.
-    workbook = XLSX.read(buffer, {
+    workbook = XLSX.read(source, {
       type: 'array',
       cellDates: true,
-      raw: getFileType(file.name) === 'csv',
+      raw: fileType === 'csv',
+      password,
     })
-  } catch {
-    throw new ImportError(
-      'corrupted-file',
-      'File tidak dapat dibaca. Pastikan file tidak rusak dan formatnya benar.',
-    )
+  } catch (error) {
+    throw asImportError(error, Boolean(password))
   }
 
   if (!workbook.SheetNames || workbook.SheetNames.length === 0) {
@@ -110,7 +155,8 @@ export async function readSheetRows(workbook: WorkBook, sheetName: string): Prom
     header: 1,
     raw: true,
     defval: null,
-    blankrows: false,
+    // Keep empty separators so the table detector can identify distinct regions.
+    blankrows: true,
   })
   return rows as unknown[][]
 }
@@ -122,6 +168,14 @@ export interface BuildDatasetInput {
   sheetName?: string
   datasetId?: string
   datasetName?: string
+}
+
+export interface BuildTableDatasetInput {
+  fileName: string
+  fileType: SourceFileType
+  tableTitle: string
+  columns: string[]
+  rows: unknown[][]
 }
 
 function baseName(fileName: string): string {
@@ -157,6 +211,30 @@ export async function buildDataset(input: BuildDatasetInput): Promise<Dataset> {
     sourceFileName: input.fileName,
     sourceFileType: input.fileType,
     sourceSheetName: sheetLabel ?? undefined,
+    createdAt: now,
+    updatedAt: now,
+    rowCount: normalized.rows.length,
+    columns,
+    rows: normalized.rows,
+    warnings: refreshLabelWarnings(normalized.warnings, columns, normalized.rows),
+  }
+}
+
+export async function buildTableDataset(input: BuildTableDatasetInput): Promise<Dataset> {
+  const normalized = normalizeSheet([input.columns, ...input.rows])
+  if (normalized.rows.length === 0) {
+    throw new ImportError('no-rows', 'The selected table does not contain any data rows.')
+  }
+  const columns = profileColumns(normalized.headers, normalized.rows)
+  const now = new Date().toISOString()
+  const sourceTitle = input.tableTitle.trim()
+  const name = `${baseName(input.fileName)}${sourceTitle ? ` — ${sourceTitle}` : ''}`
+  return {
+    id: crypto.randomUUID(),
+    name,
+    sourceFileName: input.fileName,
+    sourceFileType: input.fileType,
+    sourceSheetName: sourceTitle || undefined,
     createdAt: now,
     updatedAt: now,
     rowCount: normalized.rows.length,

@@ -1,0 +1,234 @@
+import { Link } from 'react-router-dom'
+import {
+  ArrowRight,
+  BarChart3,
+  Boxes,
+  CheckCircle2,
+  Database,
+  Gauge,
+  LayoutDashboard,
+  Lightbulb,
+  ListOrdered,
+  MousePointerClick,
+  Presentation,
+  Quote,
+  Receipt,
+  RotateCcw,
+  Sigma,
+  Sparkles,
+  TriangleAlert,
+  Wallet,
+} from 'lucide-react'
+import type { DatasetRow } from '@/domain/dataset.types'
+import type { ComparisonType, KpiWidgetConfig } from '@/domain/dashboard.types'
+import { Button } from '@/components/ui/button'
+import { formatNumber } from '@/lib/formatters'
+import { computeKpiMetric, getAggregationLabel } from '@/services/aggregation.service'
+import { findDatasetColumn, validateKpiConfig } from '@/services/widget-validation'
+import {
+  CHART_TYPE_LABELS,
+  type InsightDeckData,
+  type InsightSlide,
+} from '@/services/insight-deck.service'
+import { ChartRenderer } from '../charts/ChartRenderer'
+import { DashboardAdvicePanel } from './DashboardAdvicePanel'
+
+const COMPARISON_LABELS: Record<Exclude<ComparisonType, 'none'>, string> = {
+  period: 'Bandingkan periode',
+  category: 'Kategori kedua',
+  segment: 'Segmen A vs B',
+  target: 'Target',
+}
+
+function KpiTile({ widget, rows, columns }: { widget: KpiWidgetConfig; rows: DatasetRow[]; columns: InsightDeckData['dataset']['columns'] }) {
+  const field = findDatasetColumn(columns, widget.fieldId)
+  const secondaryField = findDatasetColumn(columns, widget.secondaryFieldId)
+  const problems = validateKpiConfig(widget, columns)
+  const value = problems.length === 0 ? computeKpiMetric(rows, widget.metric, field, secondaryField) : 0
+  const valueText = formatNumber(value, widget.numberFormat)
+  const fieldName = field?.displayName ?? ''
+  const Icon = widget.metric === 'count' ? ListOrdered
+    : widget.metric === 'average' || widget.metric === 'rate' ? Gauge
+      : widget.metric === 'margin' ? Wallet
+        : /revenue|pendapatan|amount|sales|penjualan/i.test(fieldName) ? Wallet
+          : /cost|biaya|expense/i.test(fieldName) ? Receipt
+            : /quantity|qty|jumlah|unit/i.test(fieldName) ? Boxes
+              : Sigma
+  return (
+    <article className="insight-kpi-tile">
+      <p className="flex min-w-0 items-center gap-2 text-[11px] font-medium text-muted-foreground">
+        <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand"><Icon className="size-3.5" /></span>
+        <span className="truncate" title={widget.title}>{widget.title}</span>
+      </p>
+      {problems.length === 0 ? (
+        <strong title={valueText}>{valueText}</strong>
+      ) : (
+        <span className="flex items-start gap-1.5 text-xs text-warning"><TriangleAlert className="mt-px size-3.5 shrink-0" />{problems[0]}</span>
+      )}
+    </article>
+  )
+}
+
+function CoverSlide({ deck }: { deck: InsightDeckData }) {
+  const { dashboard, dataset, rows, kpis, activeFilterCount, totalSlides, totalFindings, onStart } = deck
+  const chartsCount = dashboard.widgets.filter((widget) => widget.kind === 'chart' && widget.visible).length
+  return (
+    <>
+      <section className="insight-hero">
+        <div className="relative z-10">
+          <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.14em] text-white/75"><Presentation className="size-4" />Presentasi insight</p>
+          <h1 className="mt-3 max-w-4xl text-3xl font-semibold tracking-tight sm:text-4xl">{dashboard.name}</h1>
+          <p className="mt-2 max-w-2xl text-sm text-white/80">Cerita di balik angka — {totalSlides} slide dengan bukti visual yang bisa difilter langsung dan diputar otomatis.</p>
+          <div className="mt-5 flex flex-wrap gap-2 text-xs text-white/90">
+            <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1.5">{rows.length.toLocaleString('id-ID')} baris dianalisis</span>
+            <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1.5">{totalFindings} temuan otomatis</span>
+            {activeFilterCount > 0 ? <span className="rounded-full border border-white/20 bg-white/10 px-3 py-1.5">{activeFilterCount} filter aktif</span> : null}
+          </div>
+          {totalSlides > 1 ? (
+            <button type="button" className="insight-hero-cta" onClick={onStart}>Mulai presentasi<ArrowRight className="size-4" /></button>
+          ) : null}
+        </div>
+        <Lightbulb className="insight-hero-art" aria-hidden="true" />
+      </section>
+      {kpis.length > 0 ? (
+        <div className="insight-kpi-band" aria-label="KPI utama dashboard">
+          {kpis.map((widget) => <KpiTile key={widget.id} widget={widget} rows={rows} columns={dataset.columns} />)}
+        </div>
+      ) : (
+        <div className="insight-summary-grid">
+          <article className="insight-summary-card"><Database className="size-4 text-brand" /><p>Baris data</p><strong>{rows.length.toLocaleString('id-ID')}</strong><span>tercakup dalam analisis ini</span></article>
+          <article className="insight-summary-card"><Lightbulb className="size-4 text-brand" /><p>Temuan otomatis</p><strong>{totalFindings}</strong><span>diringkas dari profil data</span></article>
+          <article className="insight-summary-card"><BarChart3 className="size-4 text-brand" /><p>Grafik sumber</p><strong>{chartsCount}</strong><span>menjadi bukti visual presentasi</span></article>
+        </div>
+      )}
+    </>
+  )
+}
+
+function FindingSlide({ slide, deck }: { slide: Extract<InsightSlide, { kind: 'finding' }>; deck: InsightDeckData }) {
+  const { dataset, rows, filterState, onFilterSelect, totalFindings } = deck
+  const emptyCells = dataset.columns.reduce((sum, column) => sum + column.nullCount, 0)
+  return (
+    <>
+      <p className="insight-slide-eyebrow"><Quote className="size-3.5" />Temuan {slide.number} dari {totalFindings}</p>
+      <p className="insight-finding-text">{slide.text}</p>
+      {slide.chart ? (
+        <figure className="insight-evidence">
+          <figcaption className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-primary">Bukti visual · {slide.chart.title}</span>
+            <span className="flex items-center gap-1 text-[10px] text-muted-foreground"><MousePointerClick className="size-3" />Klik grafik untuk memfilter seluruh presentasi</span>
+          </figcaption>
+          <div className="insight-slide-chart overflow-hidden">
+            <ChartRenderer config={slide.chart} columns={dataset.columns} rows={rows} filterState={filterState} onFilterSelect={onFilterSelect} />
+          </div>
+        </figure>
+      ) : (
+        <div className="insight-evidence">
+          <p className="text-xs font-semibold text-primary">Sumber: profil kualitas data dan ringkasan kolom</p>
+          <div className="insight-closing-stats mt-3">
+            <article className="insight-summary-card"><Database className="size-4 text-brand" /><p>Baris dataset</p><strong>{dataset.rowCount.toLocaleString('id-ID')}</strong></article>
+            <article className="insight-summary-card"><BarChart3 className="size-4 text-brand" /><p>Kolom</p><strong>{dataset.columns.length}</strong></article>
+            <article className="insight-summary-card"><TriangleAlert className="size-4 text-brand" /><p>Sel kosong</p><strong>{emptyCells.toLocaleString('id-ID')}</strong></article>
+          </div>
+        </div>
+      )}
+    </>
+  )
+}
+
+function VisualSlide({ slide, deck }: { slide: Extract<InsightSlide, { kind: 'visual' }>; deck: InsightDeckData }) {
+  const { dataset, rows, filterState, onFilterSelect } = deck
+  const chart = slide.chart
+  const category = findDatasetColumn(dataset.columns, chart.categoryFieldId)
+  const value = findDatasetColumn(dataset.columns, chart.valueFieldId)
+  const series = findDatasetColumn(dataset.columns, chart.seriesFieldId)
+  const comparison = chart.comparisonType && chart.comparisonType !== 'none' ? COMPARISON_LABELS[chart.comparisonType] : null
+  return (
+    <>
+      <p className="insight-slide-eyebrow"><BarChart3 className="size-3.5" />Lampiran visual · {CHART_TYPE_LABELS[chart.chartType]}</p>
+      <h2 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">{chart.title}</h2>
+      <div className="flex flex-wrap gap-1.5 text-[11px]">
+        {category ? <span className="rounded-full border bg-card px-2.5 py-1 text-muted-foreground">Dimensi: {category.displayName}</span> : null}
+        {value ? <span className="rounded-full border bg-card px-2.5 py-1 text-muted-foreground">Nilai: {value.displayName}</span> : null}
+        <span className="rounded-full border bg-card px-2.5 py-1 text-muted-foreground">Agregasi: {getAggregationLabel(chart.aggregation)}</span>
+        {series ? <span className="rounded-full border bg-card px-2.5 py-1 text-muted-foreground">Seri: {series.displayName}</span> : null}
+        {comparison ? <span className="rounded-full border border-brand/40 bg-brand-soft px-2.5 py-1 font-medium text-brand">{comparison}</span> : null}
+      </div>
+      <figure className="insight-evidence">
+        <div className="insight-slide-chart overflow-hidden">
+          <ChartRenderer config={chart} columns={dataset.columns} rows={rows} filterState={filterState} onFilterSelect={onFilterSelect} />
+        </div>
+        <figcaption className="mt-2 flex items-center gap-1 text-[10px] text-muted-foreground"><MousePointerClick className="size-3" />Klik batang, titik, atau irisan untuk memfilter seluruh presentasi. Klik lagi untuk melepas.</figcaption>
+      </figure>
+    </>
+  )
+}
+
+function AdviceSlide({ deck }: { deck: InsightDeckData }) {
+  return (
+    <>
+      <p className="insight-slide-eyebrow"><Sparkles className="size-3.5" />Saran & langkah berikutnya</p>
+      <DashboardAdvicePanel
+        dataset={deck.dataset}
+        dashboard={deck.dashboard}
+        columns={deck.dataset.columns}
+        rows={deck.rows}
+        filterState={deck.filterState}
+        onFilterSelect={deck.onFilterSelect}
+      />
+    </>
+  )
+}
+
+function ClosingSlide({ deck }: { deck: InsightDeckData }) {
+  const { dashboard, dataset, rows, activeFilterCount, onResetFilters, totalFindings } = deck
+  const emptyCells = dataset.columns.reduce((sum, column) => sum + column.nullCount, 0)
+  const mismatches = dataset.columns.reduce((sum, column) => sum + column.typeMismatchCount, 0)
+  const chartsCount = dashboard.widgets.filter((widget) => widget.kind === 'chart' && widget.visible).length
+  const actions: Array<{ tone: 'warning' | 'info' | 'ok'; text: string }> = []
+  if (emptyCells > 0) actions.push({ tone: 'warning', text: `${formatNumber(emptyCells)} sel kosong — bersihkan sebelum membandingkan total antar kategori.` })
+  if (mismatches > 0) actions.push({ tone: 'warning', text: `${formatNumber(mismatches)} nilai tidak cocok dengan tipe kolomnya — tinjau badge peringatan di Data & preview.` })
+  if (dataset.warnings.length > 0) actions.push({ tone: 'warning', text: `${dataset.warnings.length} peringatan impor tercatat pada dataset ini.` })
+  if (activeFilterCount > 0) actions.push({ tone: 'info', text: `${activeFilterCount} filter aktif mempersempit analisis ini — reset untuk melihat gambaran penuh.` })
+  if (actions.length === 0) actions.push({ tone: 'ok', text: 'Data bersih dan siap dipresentasikan. Buka dashboard untuk berbagi, atau ekspor laporannya.' })
+  return (
+    <>
+      <p className="insight-slide-eyebrow"><CheckCircle2 className="size-3.5" />Penutup</p>
+      <h2 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">Ringkasan & langkah berikutnya</h2>
+      <div className="insight-closing-stats">
+        <article className="insight-summary-card"><Database className="size-4 text-brand" /><p>Baris dianalisis</p><strong>{rows.length.toLocaleString('id-ID')}</strong><span>dari {dataset.rowCount.toLocaleString('id-ID')} baris dataset</span></article>
+        <article className="insight-summary-card"><Lightbulb className="size-4 text-brand" /><p>Temuan</p><strong>{totalFindings}</strong><span>disampaikan dalam presentasi ini</span></article>
+        <article className="insight-summary-card"><BarChart3 className="size-4 text-brand" /><p>Grafik sumber</p><strong>{chartsCount}</strong><span>siap ditelusuri ulang</span></article>
+        <article className="insight-summary-card"><MousePointerClick className="size-4 text-brand" /><p>Filter aktif</p><strong>{activeFilterCount}</strong><span>{activeFilterCount > 0 ? 'mempersempit analisis' : 'semua data tercakup'}</span></article>
+      </div>
+      <ul className="insight-action-list">
+        {actions.map((action) => (
+          <li key={action.text} className={`insight-action-${action.tone}`}>
+            {action.tone === 'warning' ? <TriangleAlert className="size-4" /> : action.tone === 'ok' ? <CheckCircle2 className="size-4" /> : <ArrowRight className="size-4" />}
+            <span>{action.text}</span>
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap gap-2" data-export-exclude>
+        <Button asChild><Link to={`/builder/${dashboard.id}`}><LayoutDashboard className="size-4" />Buka dashboard</Link></Button>
+        <Button asChild variant="outline"><Link to={`/data-preview/${dataset.id}`}><Database className="size-4" />Data & preview</Link></Button>
+        {activeFilterCount > 0 ? <Button variant="ghost" onClick={onResetFilters}><RotateCcw className="size-4" />Reset filter</Button> : null}
+      </div>
+    </>
+  )
+}
+
+export function InsightSlideContent({ slide, deck }: { slide: InsightSlide; deck: InsightDeckData }) {
+  switch (slide.kind) {
+    case 'cover':
+      return <CoverSlide deck={deck} />
+    case 'finding':
+      return <FindingSlide slide={slide} deck={deck} />
+    case 'advice':
+      return <AdviceSlide deck={deck} />
+    case 'visual':
+      return <VisualSlide slide={slide} deck={deck} />
+    case 'closing':
+      return <ClosingSlide deck={deck} />
+  }
+}

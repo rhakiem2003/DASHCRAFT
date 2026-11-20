@@ -1,12 +1,13 @@
 import { PageContainer } from '@/components/layout/PageContainer'
 import { StorageUnavailableNotice } from '@/components/common/StorageUnavailableNotice'
 import { UploadDropzone } from '../components/UploadDropzone'
-import { SheetSelectorDialog } from '../components/SheetSelectorDialog'
+import { TableCandidateDialog } from '../components/TableCandidateDialog'
+import { PasswordDialog } from '../components/PasswordDialog'
 import { RecentDashboards } from '../components/RecentDashboards'
 import { useDatasetImport } from '../hooks/useDatasetImport'
 
 const STEPS = [
-  { title: 'Unggah file', description: 'CSV atau Excel, diproses langsung di browser.' },
+  { title: 'Unggah file', description: 'Excel, CSV, JSON, PDF, atau gambar tabel, diproses di browser.' },
   {
     title: 'Periksa data',
     description: 'Lihat preview, tipe kolom, dan peringatan kualitas data.',
@@ -18,7 +19,7 @@ const STEPS = [
 ]
 
 export function HomePage() {
-  const { processing, error, pending, handleFile, handleCroissantFile, confirmSheet, closeSheet } =
+  const { processing, error, pending, passwordPending, handleFile, submitPassword, cancelPassword, confirmTable, closeTable } =
     useDatasetImport()
 
   return (
@@ -29,7 +30,7 @@ export function HomePage() {
           Selamat datang di Dashcraft
         </h1>
         <p className="mt-3 text-[15px] leading-relaxed text-muted-foreground">
-          Ubah file Excel, CSV, atau Croissant JSON menjadi dashboard interaktif. Data dibaca dan diproses di
+          Ubah file Excel, CSV, JSON, PDF, atau gambar tabel menjadi dashboard interaktif. Data dibaca dan diproses di
           browser Anda — tanpa akun dan tanpa upload ke server.
         </p>
       </div>
@@ -37,18 +38,12 @@ export function HomePage() {
       <div className="mt-8 grid gap-6 lg:grid-cols-[1.65fr_1fr]">
         <section>
           <UploadDropzone
-            onFileSelected={(file) => {
-                if (file.name.endsWith('.json')) {
-                    handleCroissantFile(file)
-                } else {
-                    handleFile(file)
-                }
-            }}
+            onFileSelected={handleFile}
             isProcessing={processing}
             error={error}
           />
           <p className="mt-3 text-xs text-muted-foreground">
-            Satu dashboard menggunakan satu file dan satu worksheet. Data Anda tidak dikirim ke
+            Pilih tabel yang terdeteksi dari file Anda sebelum membuat dashboard. Data Anda tidak dikirim ke
             layanan eksternal.
           </p>
         </section>
@@ -79,15 +74,30 @@ export function HomePage() {
         ))}
       </div>
 
-      <SheetSelectorDialog
-        open={pending !== null}
-        fileName={pending?.file.name ?? ''}
-        sheets={pending?.sheets ?? []}
-        onOpenChange={(open) => {
-          if (!open) closeSheet()
-        }}
-        onConfirm={confirmSheet}
-      />
+      {pending ? (
+        <TableCandidateDialog
+          open
+          fileName={pending.file.name}
+          candidates={pending.candidates}
+          onOpenChange={(open) => {
+            if (!open) closeTable()
+          }}
+          onConfirm={confirmTable}
+        />
+      ) : null}
+
+      {passwordPending ? (
+        <PasswordDialog
+          open
+          fileName={passwordPending.file.name}
+          error={passwordPending.error}
+          processing={processing}
+          onOpenChange={(open) => {
+            if (!open) cancelPassword()
+          }}
+          onSubmit={submitPassword}
+        />
+      ) : null}
     </PageContainer>
   )
 }

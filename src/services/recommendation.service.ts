@@ -73,7 +73,7 @@ export function buildRecommendation(dataset: Dataset): DashboardRecommendation {
     charts.push({
       title: `${primaryNumeric.displayName} per ${primaryDimension.displayName}`,
       reason: 'Kategori + angka: membandingkan total nilai antarkategori.',
-      chartType: 'bar',
+      chartType: primaryDimension.distinctCount <= 8 ? 'column' : 'bar',
       categoryFieldId: primaryDimension.id,
       valueFieldId: primaryNumeric.id,
       aggregation: 'sum',
@@ -125,6 +125,44 @@ export function buildRecommendation(dataset: Dataset): DashboardRecommendation {
     }
   }
 
+  const topDimension = dimensions
+    .filter((column) => !usedCategories.has(column.id) && column.distinctCount >= 5)
+    .sort((a, b) => b.distinctCount - a.distinctCount)[0]
+
+  if (topDimension && primaryNumeric) {
+    charts.push({
+      title: `Top 5 ${topDimension.displayName} berdasarkan ${primaryNumeric.displayName}`,
+      reason: `${topDimension.displayName} punya ${topDimension.distinctCount} nilai: ranking 5 teratas paling mudah dibaca sebagai batang mendatar.`,
+      chartType: 'bar',
+      categoryFieldId: topDimension.id,
+      valueFieldId: primaryNumeric.id,
+      aggregation: 'sum',
+      dateGroup: 'month',
+      sort: 'descending',
+      limit: 5,
+    })
+    usedCategories.add(topDimension.id)
+  }
+
+  const matrixSeries = dimensions.find(
+    (column) => column.id !== primaryDimension?.id && column.distinctCount <= 8,
+  )
+
+  if (primaryDimension && matrixSeries && primaryNumeric) {
+    charts.push({
+      title: `${primaryNumeric.displayName}: ${primaryDimension.displayName} × ${matrixSeries.displayName}`,
+      reason: 'Dua kategori + angka: matriks memperlihatkan kombinasi terkuat lewat warna.',
+      chartType: 'heatmap',
+      categoryFieldId: primaryDimension.id,
+      seriesFieldId: matrixSeries.id,
+      valueFieldId: primaryNumeric.id,
+      aggregation: 'sum',
+      dateGroup: 'month',
+      sort: 'descending',
+      limit: 10,
+    })
+  }
+
   if (charts.length === 0 && primaryDimension) {
     charts.push({
       title: `Jumlah data per ${primaryDimension.displayName}`,
@@ -158,4 +196,19 @@ export function buildRecommendation(dataset: Dataset): DashboardRecommendation {
   }
 
   return { kpis, charts, note }
+}
+
+const AUTO_CHART_REASONS = new Set([
+  'Tanggal + angka: cocok untuk melihat tren dari waktu ke waktu.',
+  'Kategori + angka: membandingkan total nilai antarkategori.',
+  'Kategori dengan sedikit nilai: cocok untuk melihat proporsi.',
+  'Kategori tanpa angka: menampilkan jumlah data per kategori.',
+  'Dua kategori + angka: matriks memperlihatkan kombinasi terkuat lewat warna.',
+  'Kategori tanpa kolom angka: menampilkan jumlah data per kategori.',
+  'Belum ada kombinasi tanggal/angka/kategori yang ideal. Data ditampilkan sebagai tabel.',
+])
+
+export function isAutoChartReason(text: string): boolean {
+  return AUTO_CHART_REASONS.has(text)
+    || /^.+ punya \d+ nilai: ranking 5 teratas paling mudah dibaca sebagai batang mendatar\.$/.test(text)
 }

@@ -14,6 +14,11 @@ const DashboardBuilderPage = lazy(() =>
     default: module.DashboardBuilderPage,
   })),
 )
+const DashboardInsightPage = lazy(() =>
+  import('@/features/dashboard/pages/DashboardInsightPage').then((module) => ({
+    default: module.DashboardInsightPage,
+  })),
+)
 const DashboardsPage = lazy(() =>
   import('@/features/dashboards/pages/DashboardsPage').then((module) => ({
     default: module.DashboardsPage,
@@ -24,15 +29,22 @@ const SettingsPage = lazy(() =>
     default: module.SettingsPage,
   })),
 )
+const BentoBuilderPage = lazy(() =>
+  import('@/features/bento-builder/pages/BentoBuilderPage').then((module) => ({
+    default: module.BentoBuilderPage,
+  })),
+)
 
 export function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="bento-builder" element={<BentoBuilderPage />} />
         <Route element={<AppLayout />}>
           <Route index element={<HomePage />} />
           <Route path="data-preview/:datasetId" element={<DataPreviewPage />} />
           <Route path="builder/:dashboardId" element={<DashboardBuilderPage />} />
+          <Route path="insight/:dashboardId" element={<DashboardInsightPage />} />
           <Route path="dashboards" element={<DashboardsPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="*" element={<NotFoundPage />} />

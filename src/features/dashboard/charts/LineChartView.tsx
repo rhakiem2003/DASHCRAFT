@@ -1,5 +1,6 @@
 import {
   CartesianGrid,
+  Dot,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -7,6 +8,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import type { ActiveDotProps, DotItemDotProps } from 'recharts'
 import {
   CHART_AXIS_TICK_PROPS,
   CHART_GRID_STROKE,
@@ -18,11 +20,42 @@ import {
 import { ChartTruncationNote } from './ChartTruncationNote'
 import type { ChartViewProps } from './types'
 
-export function LineChartView({ points, valueLabel, truncated, totalGroups }: ChartViewProps) {
+export function LineChartView({
+  points,
+  valueLabel,
+  truncated,
+  totalGroups,
+  onSelectKey,
+  selectedKeys = [],
+}: ChartViewProps) {
+  function renderDot({ cx, cy, index }: DotItemDotProps | ActiveDotProps, radius = 3) {
+    const point = points[index]
+    if (!point) return <g />
+    return (
+      <Dot
+        key={point.key}
+        cx={cx}
+        cy={cy}
+        r={radius}
+        fill={chartColor(0)}
+        strokeWidth={0}
+        opacity={selectedKeys.length && !selectedKeys.includes(point.key) ? 0.25 : 1}
+        cursor={onSelectKey ? 'pointer' : undefined}
+        onClick={onSelectKey ? (_props, event) => {
+          event.stopPropagation()
+          onSelectKey(point.key)
+        } : undefined}
+      />
+    )
+  }
+
   return (
     <div className="px-2 pb-3">
-      <ResponsiveContainer width="100%" height={280}>
-        <LineChart data={points} margin={{ top: 8, right: 16, bottom: 8, left: 0 }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart
+          data={points}
+          margin={{ top: 8, right: 16, bottom: 8, left: 0 }}
+        >
           <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={CHART_GRID_STROKE} />
           <XAxis
             dataKey="label"
@@ -39,13 +72,15 @@ export function LineChartView({ points, valueLabel, truncated, totalGroups }: Ch
           />
           <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={formatTooltipValue} />
           <Line
+            isAnimationActive={false}
             type="monotone"
             dataKey="value"
             name={valueLabel}
             stroke={chartColor(0)}
             strokeWidth={2.2}
-            dot={{ r: 3, strokeWidth: 0, fill: chartColor(0) }}
-            activeDot={{ r: 4 }}
+            strokeOpacity={selectedKeys.length ? 0.35 : 1}
+            dot={renderDot}
+            activeDot={(props) => renderDot(props, 4)}
           />
         </LineChart>
       </ResponsiveContainer>
