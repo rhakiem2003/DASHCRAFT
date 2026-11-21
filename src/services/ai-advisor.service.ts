@@ -110,8 +110,8 @@ export async function requestAiDashboardAdvice(
 
       const details = await response.json().catch(() => null) as GeminiAdviceResponse | null
       const detail = details?.error?.message ?? ''
-      if (attempt < MAX_TRANSIENT_RETRIES && isRetryableGeminiStatus(response.status)) {
-        await waitForRetry(650 * (attempt + 1), controller.signal)
+      if (attempt < MAX_TRANSIENT_RETRIES && isRetryableGeminiStatus(response.status, detail)) {
+        await waitForRetry(response.status === 429 ? 1200 * (attempt + 1) : 650 * (attempt + 1), controller.signal)
         continue
       }
       throw new Error(explainGeminiHttpError(response.status, detail))
