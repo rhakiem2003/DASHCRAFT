@@ -20,12 +20,19 @@ export interface BentoSpan {
 export type BentoPresetId = 'default' | 'besar-kiri' | 'besar-kanan' | 'besar-atas'
 
 export interface DashboardLayout {
-  mode: 'flow' | 'bento'
+  mode: 'flow' | 'bento' | 'freeform'
   preset?: BentoPresetId
   /** True when widget pins come from an intentional apply (BentoBuilder), not legacy data. */
   pinned?: boolean
   /** Id of the saved BentoBuilder layout currently applied (pinned placements). */
   savedLayoutId?: string
+}
+
+export interface FreeformPos {
+  x: number
+  y: number
+  w: number
+  h: number
 }
 
 export interface BaseWidgetConfig {
@@ -37,6 +44,8 @@ export interface BaseWidgetConfig {
   cardStyle?: WidgetCardStyle
   /** Bento grid span; only used when the dashboard layout mode is 'bento'. */
   span?: BentoSpan
+  /** Freeform canvas position; used when the dashboard layout mode is 'freeform'. */
+  freeformPos?: FreeformPos
 }
 
 export type NumberFormat = 'default' | 'integer' | 'decimal' | 'compact' | 'percent'

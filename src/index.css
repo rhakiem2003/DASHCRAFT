@@ -375,6 +375,31 @@
 .dashboard-workspace[data-fit] .dashboard-chart-grid::-webkit-scrollbar-thumb:hover,
 .dashboard-workspace[data-fit] .dashboard-bento-grid::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--brand) 50%, transparent); }
 
+/* Freeform is an infinite-style canvas: unlike Flow/Bento it must grow with
+   widget coordinates and let the page scroll instead of clipping the canvas
+   inside the one-screen dashboard fit container. */
+.dashboard-workspace[data-fit][data-layout-mode="freeform"] {
+  height: auto;
+  min-height: calc(100dvh - 4rem);
+  overflow: visible;
+}
+.dashboard-workspace[data-fit][data-layout-mode="freeform"] .dashboard-main {
+  display: block;
+  height: auto;
+  min-height: calc(100dvh - 4rem);
+  overflow: visible;
+}
+.dashboard-workspace[data-fit][data-layout-mode="freeform"] .dashboard-fit-content {
+  display: block;
+  flex: none;
+  min-height: 0;
+  overflow: visible;
+}
+.dashboard-workspace[data-fit][data-layout-mode="freeform"] .freeform-workspace {
+  min-height: 0;
+  overflow: visible;
+}
+
 .bento-editing { outline: 2px dashed var(--border); outline-offset: 4px; border-radius: 14px; }
 .bento-edit-mode { padding: 14px 14px 10px 16px; }
 .bento-swap-source { outline-color: var(--brand); outline-style: solid; }
@@ -440,13 +465,14 @@
   left: 0;
   display: flex;
   width: 330px;
-  height: min(82vh, calc(100vh - 88px));
+  height: calc(100vh - 80px);
   transform: translateX(calc(-100% + 36px));
   transition: transform 180ms ease;
 }
 
 .dashboard-workspace-sidebar:hover,
-.dashboard-workspace-sidebar:has(:focus-visible),
+.dashboard-workspace-sidebar:has(:focus-within),
+.dashboard-workspace-sidebar:has([data-state="open"]),
 .dashboard-workspace-sidebar-pinned { transform: translateX(0); }
 
 .dashboard-workspace-sidebar-surface {

@@ -168,7 +168,7 @@ describe('fallback thinkingConfig', () => {
     const dataset = await miniDataset()
     const stub = stubFetch(() => new Response(JSON.stringify({ error: { message: 'API key not valid. Please pass a valid API key.' } }), { status: 400 }))
     try {
-      await expect(generateDashboardPlan({ dataset, apiKey: 'salah', description: '' })).rejects.toThrow('API key not valid')
+      await expect(generateDashboardPlan({ dataset, apiKey: 'salah', description: '' })).rejects.toThrow('API key Gemini tidak valid')
       expect(stub.calls).toBe(1)
     } finally {
       stub.restore()
@@ -210,7 +210,12 @@ describe('konfigurasi request untuk Gemini 3.x', () => {
       await generateDashboardPlan({ dataset, apiKey: 'test', description: '' })
       expect(bodies[0]).toContain('"thinkingLevel":"low"')
       expect(bodies[0]).not.toContain('thinkingBudget')
-      expect(bodies[0]).toContain('"maxOutputTokens":8000')
+      expect(bodies[0]).toContain('"maxOutputTokens":6000')
+      const request = JSON.parse(bodies[0]) as { contents: Array<{ parts: Array<{ text?: string }> }> }
+      const datasetContext = request.contents[0]?.parts[0]?.text ?? ''
+      expect(datasetContext).toContain('"distinctCount":2')
+      expect(datasetContext).toContain('"nullCount":0')
+      expect(datasetContext).not.toContain('Kopi')
     } finally {
       globalThis.fetch = original
     }
@@ -227,7 +232,7 @@ describe('konfigurasi request untuk Gemini 3.x', () => {
     }
   })
 
-  it('advisor memakai thinkingLevel low dan budget token di atas thinking bawaan', async () => {
+  it('advisor memakai budget token ringkas tanpa thinkingConfig', async () => {
     const dataset = await miniDataset()
     const { dashboard } = buildDashboardFromPlan({ name: 'Uji', widgets: [{ kind: 'kpi', title: 'Total', metric: 'sum', fieldId: 'col_1', numberFormat: 'default' }] }, dataset)
     const bodies: string[] = []
@@ -239,9 +244,8 @@ describe('konfigurasi request untuk Gemini 3.x', () => {
     try {
       const advice = await requestAiDashboardAdvice(dataset, dashboard, 'test')
       expect(advice).toContain('Insight')
-      expect(bodies[0]).toContain('"thinkingLevel":"low"')
-      expect(bodies[0]).not.toContain('thinkingBudget')
-      expect(bodies[0]).toContain('"maxOutputTokens":2000')
+      expect(bodies[0]).not.toContain('thinkingConfig')
+      expect(bodies[0]).toContain('"maxOutputTokens":900')
     } finally {
       globalThis.fetch = original
     }

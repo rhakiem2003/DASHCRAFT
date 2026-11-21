@@ -5,11 +5,12 @@ import { applyWidgetJson } from './widget-code.service'
 import { presetSpanFor, sanitizeBentoSpan } from './bento.service'
 import { createDefaultChartWidget, createDefaultKpiWidget, reindexWidgets } from '@/state/dashboard-widgets'
 import { GEMINI_KEY_STORAGE } from './ai-advisor.service'
+import { explainGeminiHttpError, GeminiHttpError, GEMINI_MODELS, isRetryableGeminiStatus, waitForRetry } from './gemini-api.service'
 
-const GEMINI_MODEL = 'gemini-3.8-flash'
 const PRESETS: BentoPresetId[] = ['default', 'besar-kiri', 'besar-kanan', 'besar-atas']
-const STREAM_TIMEOUT_MS = 180_000
-const STREAM_STALL_MS = 60_000
+const STREAM_TIMEOUT_MS = 90_000
+const STREAM_STALL_MS = 35_000
+const MAX_TRANSIENT_RETRIES = 1
 
 export interface AiGenerateProgress {
   receivedChars: number
@@ -28,7 +29,7 @@ export interface AiGenerateInput {
 
 /** Split an SSE buffer into complete events plus the unfinished remainder. */
 export function parseSseEvents(buffer: string): { events: string[]; rest: string } {
-  const parts = buffer.split('\n\n')
+  const parts = buffer.split(/\r?\n\r?\n|\r\r/)
   const rest = parts.pop() ?? ''
   return { events: parts.filter((part) => part.trim().length > 0), rest }
 }
@@ -36,7 +37,7 @@ export function parseSseEvents(buffer: string): { events: string[]; rest: string
 /** Extract generated text from one SSE event; surface API error payloads. */
 export function extractChunkText(event: string): string {
   let text = ''
-  for (const line of event.split('\n')) {
+  for (const line of event.split(/\r\n|\r|\n/)) {
     if (!line.startsWith('data:')) continue
     const payload = line.slice(5).trim()
     if (!payload || payload === '[DONE]') continue
@@ -89,7 +90,9 @@ How the layout engine works (design with it, not against it):
 Design rules:
 - Use ONLY the exact column ids supplied in the user message for fieldId/categoryFieldId/valueFieldId/seriesFieldId. Never invent columns.
 - Numeric aggregations (sum/average/min/max) require a number column; count works on any column. categoryFieldId must differ from seriesFieldId. dateGroup only matters for date categories.
-- Compose 4-8 widgets: 2-4 KPIs that answer the goal, then 2-5 charts. Make the first chart the hero (the single most important visual), give it span w8 h3 or w8 h4; pair it with a complementary chart (donut/pie for share, line for trend, table for detail). Vary chart types — never all columns.
+- Return exactly 5 distinct chart recommendations, plus up to 2 meaningful numeric KPIs when the available columns support them. The five charts are options for the user to review before creating the dashboard; make each answer a different analytical question, not five cosmetic variations of one chart. Use a varied and appropriate mix (for example trend, category comparison, contribution, ranking, relationship, or detail) based only on the available columns. Never invent measures or repeat the same field/aggregation/type combination merely to reach five.
+- Make the first chart the strongest recommendation and give it span w8 h3 or w8 h4. Give the remaining charts complementary emphasis hints. Use different category fields or analytical questions where the dataset supports them; avoid duplicate field/aggregation/type combinations.
+- Never create a default row-count KPI. KPI cards must explain a meaningful numeric measure such as total revenue, average value, highest value, or another useful numeric field. If the dataset does not support two meaningful KPIs, use the best available numeric summaries without inventing columns.
 - Titles and descriptions in Indonesian, specific to the data (e.g. "Penjualan per Negara Bagian", not "Grafik 1"). Keep descriptions to 6 words or fewer; omit optional fields you do not need.
 - Commit to a cohesive palette: one dominant hue family plus 1-2 accents. Use background (solid or a subtle 2-stop gradient) and cardStyle on the hero and KPI cards to build hierarchy; keep text readable on every card background (light text on dark cards is handled by the app theme, so prefer either light cards with dark text or a fully dark scheme). All colours must be 6-digit hex.
 - If a reference image is supplied, imitate its layout hierarchy, chart mix and colour mood using layoutPreset + spans + background + cardStyle.
@@ -112,7 +115,7 @@ function parsePlan(text: string): Record<string, unknown> {
 function requestBody(parts: Array<Record<string, unknown>>, withThinkingConfig: boolean): string {
   const generationConfig: Record<string, unknown> = {
     temperature: 0.4,
-    maxOutputTokens: 8000,
+    maxOutputTokens: 6000,
     responseMimeType: 'application/json',
   }
   // Gemini 3.x hanya menerima thinkingLevel; thinkingBudget ditolak 400, dan
@@ -125,14 +128,6 @@ function requestBody(parts: Array<Record<string, unknown>>, withThinkingConfig: 
   })
 }
 
-class GeminiHttpError extends Error {
-  readonly status: number
-  constructor(message: string, status: number) {
-    super(message)
-    this.status = status
-  }
-}
-
 async function streamPlanText(
   apiKey: string,
   body: string,
@@ -140,7 +135,7 @@ async function streamPlanText(
   onProgress?: (progress: AiGenerateProgress) => void,
   onActivity?: () => void,
 ): Promise<string> {
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent?alt=sse`, {
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODELS.dashboardPlan}:streamGenerateContent?alt=sse`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body,
@@ -180,11 +175,39 @@ async function streamPlanText(
   return text
 }
 
+async function streamPlanTextWithRetry(
+  apiKey: string,
+  body: string,
+  signal: AbortSignal,
+  onProgress?: (progress: AiGenerateProgress) => void,
+  onActivity?: () => void,
+): Promise<string> {
+  for (let attempt = 0; attempt <= MAX_TRANSIENT_RETRIES; attempt += 1) {
+    try {
+      return await streamPlanText(apiKey, body, signal, onProgress, onActivity)
+    } catch (cause) {
+      const transientHttp = cause instanceof GeminiHttpError && isRetryableGeminiStatus(cause.status, cause.message)
+      const transientNetwork = cause instanceof TypeError
+      if ((!transientHttp && !transientNetwork) || attempt >= MAX_TRANSIENT_RETRIES || signal.aborted) {
+        throw cause
+      }
+      await waitForRetry(cause instanceof GeminiHttpError && cause.status === 429 ? 1200 * (attempt + 1) : 650 * (attempt + 1), signal)
+    }
+  }
+  throw new Error('Gemini gagal menyelesaikan rancangan setelah percobaan ulang.')
+}
+
 export async function generateDashboardPlan(input: AiGenerateInput): Promise<Record<string, unknown>> {
+  if (input.signal?.aborted) throw new Error('Generasi dibatalkan.')
   const columns = input.dataset.columns.map((column) => ({
     id: column.id,
     name: column.displayName,
     type: column.type,
+    distinctCount: column.distinctCount,
+    nullCount: column.nullCount,
+    completeness: input.dataset.rowCount > 0
+      ? Number(((input.dataset.rowCount - column.nullCount) / input.dataset.rowCount).toFixed(3))
+      : 0,
   }))
   const parts: Array<Record<string, unknown>> = [{
     text: `Dataset: ${input.dataset.name} (${input.dataset.rowCount} baris).\nKolom (gunakan id persis):\n${JSON.stringify(columns)}\n\nTujuan / contoh dashboard yang diinginkan:\n${input.description.trim() || 'Dashboard ringkas yang menonjolkan angka utama dan tren.'}`,
@@ -203,15 +226,15 @@ export async function generateDashboardPlan(input: AiGenerateInput): Promise<Rec
     stall = setTimeout(() => { abortReason = 'stall'; controller.abort() }, STREAM_STALL_MS)
   }
   const forwardAbort = () => controller.abort()
-  input.signal?.addEventListener('abort', forwardAbort)
+  input.signal?.addEventListener('abort', forwardAbort, { once: true })
   try {
     let text: string
     try {
-      text = await streamPlanText(input.apiKey, requestBody(parts, true), controller.signal, input.onProgress, kickStall)
+      text = await streamPlanTextWithRetry(input.apiKey, requestBody(parts, true), controller.signal, input.onProgress, kickStall)
     } catch (cause) {
       // Models that reject thinkingConfig get one retry without it.
       if (cause instanceof GeminiHttpError && cause.status === 400 && /thinking/i.test(cause.message)) {
-        text = await streamPlanText(input.apiKey, requestBody(parts, false), controller.signal, input.onProgress, kickStall)
+        text = await streamPlanTextWithRetry(input.apiKey, requestBody(parts, false), controller.signal, input.onProgress, kickStall)
       } else {
         throw cause
       }
@@ -222,8 +245,14 @@ export async function generateDashboardPlan(input: AiGenerateInput): Promise<Rec
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === 'AbortError') {
       if (input.signal?.aborted) throw new Error('Generasi dibatalkan.')
-      if (abortReason === 'stall') throw new Error('Koneksi ke AI tersendat — tidak ada data selama 1 menit. Coba lagi.')
-      throw new Error('AI tidak merespons dalam 3 menit. Coba lagi — biasanya ini gangguan jaringan sesaat.')
+      if (abortReason === 'stall') throw new Error('Koneksi ke AI tersendat — tidak ada data selama 35 detik. Coba lagi.')
+      throw new Error('AI tidak merespons dalam 90 detik. Coba lagi — periksa koneksi internet.')
+    }
+    if (cause instanceof GeminiHttpError) {
+      throw new Error(explainGeminiHttpError(cause.status, cause.message))
+    }
+    if (cause instanceof TypeError) {
+      throw new Error('Tidak dapat terhubung ke Gemini. Periksa internet, DNS, dan pembatasan jaringan browser.')
     }
     throw cause
   } finally {
@@ -269,6 +298,11 @@ export function buildDashboardFromPlan(plan: Record<string, unknown>, dataset: D
     if (!raw || typeof raw !== 'object') { skipped += 1; return }
     const record = raw as Record<string, unknown>
     const kind = record.kind === 'kpi' ? 'kpi' : 'chart'
+    // AI-generated count KPIs without a field represent row count; keep row count as metadata, not a visual.
+    if (kind === 'kpi' && record.metric === 'count' && (typeof record.fieldId !== 'string' || !record.fieldId)) {
+      skipped += 1
+      return
+    }
     const current = kind === 'kpi'
       ? createDefaultKpiWidget(columns, index)
       : createDefaultChartWidget(columns, index)

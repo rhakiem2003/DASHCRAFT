@@ -14,6 +14,7 @@ import {
   Image as ImageIcon,
   LayoutGrid,
   Loader2,
+  Maximize2,
   PencilRuler,
   Plus,
   RotateCcw,
@@ -55,8 +56,10 @@ interface DashboardHeaderProps {
   canExportXlsx: boolean
   canExportPowerBi: boolean
   onExport: (format: ExportFormat, pdfLayout?: PdfLayout) => void
-  layoutMode: 'flow' | 'bento'
-  onLayoutModeChange: (mode: 'flow' | 'bento') => void
+  layoutMode: 'flow' | 'bento' | 'freeform'
+  onLayoutModeChange: (mode: 'flow' | 'bento' | 'freeform') => void
+  freeformEditMode: boolean
+  onFreeformEditModeChange: (editing: boolean) => void
   bentoPreset: BentoPresetId
   onPresetChange: (preset: BentoPresetId) => void
   onBentoReset: () => void
@@ -91,6 +94,8 @@ export function DashboardHeader({
   onExport,
   layoutMode,
   onLayoutModeChange,
+  freeformEditMode,
+  onFreeformEditModeChange,
   bentoPreset,
   onPresetChange,
   onBentoReset,
@@ -143,13 +148,19 @@ export function DashboardHeader({
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="outline" size="sm" className="gap-1.5 max-sm:px-2" aria-label={`Mode layout: ${layoutMode === 'flow' ? 'Flow' : `Bento ${bentoLabel}`}`}>
-              {layoutMode === 'flow' ? <Rows3 className="size-4" /> : <LayoutGrid className="size-4" />}
-              <span className="max-sm:hidden">{layoutMode === 'flow' ? 'Flow' : `Bento · ${bentoLabel}`}</span>
+            <Button variant="outline" size="sm" className="gap-1.5 max-sm:px-2" aria-label={`Mode layout: ${layoutMode === 'flow' ? 'Flow' : layoutMode === 'freeform' ? 'Freeform' : `Bento ${bentoLabel}`}`}>
+              {layoutMode === 'flow' ? <Rows3 className="size-4" /> : layoutMode === 'freeform' ? <Maximize2 className="size-4" /> : <LayoutGrid className="size-4" />}
+              <span className="max-sm:hidden">{layoutMode === 'flow' ? 'Flow' : layoutMode === 'freeform' ? 'Freeform' : `Bento · ${bentoLabel}`}</span>
               <ChevronDown className="size-3.5 opacity-60" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-56">
+            <DropdownMenuItem onSelect={() => onLayoutModeChange('freeform')}>
+              <Maximize2 className="size-3.5" />
+              Kanvas Bebas (Freeform)
+              {layoutMode === 'freeform' ? <Check className="ml-auto size-3.5" /> : null}
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <DropdownMenuLabel className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Bento</DropdownMenuLabel>
             {BENTO_PRESET_OPTIONS.map((option) => (
               <DropdownMenuItem key={option.id} title={option.hint} onSelect={() => onPresetChange(option.id)}>
@@ -193,6 +204,20 @@ export function DashboardHeader({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {layoutMode === 'freeform' && !freeformEditMode ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onFreeformEditModeChange(true)}
+            className="h-8 gap-1.5 px-2.5"
+            aria-label="Edit layout Freeform"
+            title="Kembali mengedit posisi dan ukuran widget"
+          >
+            <PencilRuler className="size-3.5" />
+            Edit
+          </Button>
+        ) : null}
 
         {layoutMode === 'bento' ? (
           <Button

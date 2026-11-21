@@ -14,6 +14,15 @@ export function reindexWidgets(widgets: DashboardWidget[]): DashboardWidget[] {
   return widgets.map((widget, index) => ({ ...widget, order: index }))
 }
 
+/** Recognize only the built-in row-count KPI; preserve user-created count KPIs. */
+export function isDefaultRowCountKpi(widget: DashboardWidget): boolean {
+  return widget.kind === 'kpi'
+    && widget.title === 'Jumlah Baris'
+    && widget.metric === 'count'
+    && widget.fieldId === undefined
+    && widget.description === 'Menghitung jumlah record pada dataset.'
+}
+
 export function createDefaultKpiWidget(
   columns: DatasetColumn[],
   order: number,
@@ -68,13 +77,20 @@ export function createChartWidgetFromRecommendation(
     kind: 'chart',
     layoutSize: 'medium',
     title,
+    description: reason,
     visible: true,
     order,
   }
 }
 
-export function createDashboardFromDataset(dataset: Dataset): Dashboard {
+export function createDashboardFromDataset(
+  dataset: Dataset,
+  selectedChartIndexes?: number[],
+): Dashboard {
   const recommendation = buildRecommendation(dataset)
+  const selectedCharts = selectedChartIndexes
+    ? recommendation.charts.filter((_, index) => selectedChartIndexes.includes(index))
+    : recommendation.charts
   const now = new Date().toISOString()
 
   const kpiWidgets: DashboardWidget[] = recommendation.kpis.map((kpi, index) => ({
@@ -89,7 +105,7 @@ export function createDashboardFromDataset(dataset: Dataset): Dashboard {
     numberFormat: kpi.numberFormat,
   }))
 
-  const chartWidgets: DashboardWidget[] = recommendation.charts.map((chart, index) =>
+  const chartWidgets: DashboardWidget[] = selectedCharts.map((chart, index) =>
     createChartWidgetFromRecommendation(chart, kpiWidgets.length + index),
   )
 

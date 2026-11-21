@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Info, LayoutDashboard, LineChart } from 'lucide-react'
@@ -21,10 +21,12 @@ import { useDashboardStore } from '@/state/dashboard-store'
 import { useMediaQuery } from '@/lib/use-media-query'
 import { applyBentoPreset } from '@/services/bento.service'
 import { applyTilesToWidgets } from '@/features/bento-builder/bento-builder.service'
+import { ensureFreeformPositions } from '@/services/freeform-layout.service'
 import { saveWorkspace } from '@/db/persistence.service'
 import type { BentoLayoutDoc } from '@/domain/bento-builder.types'
 import { isAutoChartReason } from '@/services/recommendation.service'
 import type { BentoPresetId, BentoSpan, DashboardWidget } from '@/domain/dashboard.types'
+import { isDefaultRowCountKpi } from '@/state/dashboard-widgets'
 
 export function DashboardBuilderPage() {
   const workspace = useDashboardWorkspace()
@@ -43,6 +45,11 @@ export function DashboardBuilderPage() {
   const [timelineOpen, setTimelineOpen] = useState(false)
   const [codeWidgetId, setCodeWidgetId] = useState<string | null>(null)
   const [bentoEditMode, setBentoEditMode] = useState(false)
+  const [freeformEditState, setFreeformEditState] = useState({ dashboardId, editing: false })
+  const freeformEditMode = freeformEditState.dashboardId === dashboardId && freeformEditState.editing
+  const setFreeformEditMode = useCallback((editing: boolean) => {
+    setFreeformEditState({ dashboardId, editing })
+  }, [dashboardId])
   const exportState = useDashboardExport({
     dashboard: workspace.dashboard ?? null,
     dataset: workspace.dataset ?? null,
@@ -79,23 +86,34 @@ export function DashboardBuilderPage() {
     workspace.setWidgets(applyBentoPreset(workspace.orderedWidgets, current.layout?.preset ?? 'default'))
   }, [workspace.dashboard?.id, workspace.dashboard?.layout?.mode])
 
-  // Alasan rekomendasi otomatis tidak lagi ditampilkan di kartu grafik;
-  // deskripsi bawaan lama dibersihkan sekali saat dashboard dibuka.
+  // Bersihkan metadata visual lama sekali saat dashboard dibuka. KPI row-count
+  // bawaan bukan visual dashboard; jumlah baris tetap tersedia sebagai metadata dataset.
   useEffect(() => {
     const current = workspace.dashboard
-    if (!current) return
-    const stale = current.widgets.some(
-      (widget) => widget.kind === 'chart' && widget.description !== undefined && isAutoChartReason(widget.description),
-    )
-    if (!stale) return
-    workspace.setWidgets(
-      current.widgets.map((widget) =>
+    const currentDataset = workspace.dataset
+    if (!current || !currentDataset) return
+
+    const removeDefaultRowCount = current.layout?.mode === 'freeform'
+    const widgets = current.widgets
+      .filter((widget) => !(removeDefaultRowCount && isDefaultRowCountKpi(widget)))
+      .map((widget) =>
         widget.kind === 'chart' && widget.description !== undefined && isAutoChartReason(widget.description)
           ? { ...widget, description: undefined }
           : widget,
-      ),
-    )
-  }, [workspace.dashboard?.id])
+      )
+    const changed = widgets.length !== current.widgets.length
+      || widgets.some((widget, index) => widget.description !== current.widgets[index]?.description)
+    if (!changed) return
+
+    const cleanedDashboard = { ...current, widgets }
+    void saveWorkspace({ dataset: currentDataset, dashboard: cleanedDashboard, filterState: workspace.filterState })
+      .then((saved) => store.loadWorkspace(currentDataset, saved, workspace.filterState))
+      .catch(() => {
+        toast.warning('Dashboard lama belum dapat dibersihkan', {
+          description: 'KPI Jumlah Baris akan dihapus saat penyimpanan berikutnya berhasil.',
+        })
+      })
+  }, [workspace.dashboard?.id, workspace.dashboard?.layout?.mode, workspace.dataset?.id])
 
   if (workspace.hydrationStatus === 'loading') {
     return (
@@ -154,11 +172,18 @@ export function DashboardBuilderPage() {
     return Boolean(range && (range.start || range.end))
   })
 
-  function handleLayoutModeChange(mode: 'flow' | 'bento') {
+  function handleLayoutModeChange(mode: 'flow' | 'bento' | 'freeform') {
     if (mode === 'bento') {
+      setFreeformEditMode(false)
       workspace.setLayout({ mode: 'bento', preset: bentoPreset })
       workspace.setWidgets(applyBentoPreset(workspace.orderedWidgets, bentoPreset))
+    } else if (mode === 'freeform') {
+      setFreeformEditMode(true)
+      workspace.setLayout({ mode: 'freeform' })
+      workspace.setWidgets(ensureFreeformPositions(workspace.orderedWidgets))
+      setBentoEditMode(false)
     } else {
+      setFreeformEditMode(false)
       workspace.setLayout({ mode: 'flow' })
       setBentoEditMode(false)
     }
@@ -205,7 +230,7 @@ export function DashboardBuilderPage() {
 
   return (
     <PageContainer wide>
-      <div ref={exportRef} className="dashboard-workspace" data-theme={theme} data-canvas-tone={canvasTone === 'light' ? undefined : canvasTone} style={customThemeStyle}>
+      <div ref={exportRef} className="dashboard-workspace" data-theme={theme} data-layout-mode={layoutMode} data-canvas-tone={canvasTone === 'light' ? undefined : canvasTone} style={customThemeStyle}>
         <DashboardWorkspaceSidebar
           dataset={dataset}
           dashboardName={dashboard.name}
@@ -253,6 +278,8 @@ export function DashboardBuilderPage() {
           onExport={(format, pdfLayout) => void exportState.exportAs(format, pdfLayout)}
           layoutMode={layoutMode}
           onLayoutModeChange={handleLayoutModeChange}
+          freeformEditMode={freeformEditMode}
+          onFreeformEditModeChange={setFreeformEditMode}
           bentoPreset={bentoPreset}
           onPresetChange={handleBentoPresetChange}
           onBentoReset={handleBentoReset}
@@ -272,7 +299,7 @@ export function DashboardBuilderPage() {
         ))}
 
         <div className="dashboard-fit-content px-4 pb-4 pt-3">
-        {dashboard.widgets.length === 0 ? (
+        {dashboard.widgets.length === 0 && layoutMode !== 'freeform' ? (
           <EmptyState
             icon={LineChart}
             title="Belum ada visual"
@@ -288,6 +315,7 @@ export function DashboardBuilderPage() {
           />
         ) : (
           <DashboardVisualGrid
+            key={dashboard.id}
             kpiWidgets={workspace.kpiWidgets}
             chartWidgets={workspace.chartWidgets}
             columns={dataset.columns}
@@ -296,7 +324,8 @@ export function DashboardBuilderPage() {
             filterState={workspace.filterState}
             onFilterSelect={workspace.selectChartFilters}
             selectedWidgetId={workspace.selectedWidgetId}
-            onSelect={workspace.openEditor}
+            onSelect={workspace.selectWidget}
+            onEdit={workspace.openEditor}
             onCode={setCodeWidgetId}
             onResize={(widget, size) => workspace.updateWidget({ ...widget, layoutSize: size })}
             onDuplicate={workspace.duplicateWidget}
@@ -304,10 +333,13 @@ export function DashboardBuilderPage() {
             onDelete={workspace.requestDelete}
             layoutMode={layoutMode}
             orderedWidgets={workspace.orderedWidgets}
+            freeformEditMode={freeformEditMode}
+            onFreeformEditModeChange={setFreeformEditMode}
             bentoEditMode={bentoEditMode}
             bentoPreset={bentoPreset}
             onBentoWidgetsChange={workspace.setWidgets}
             onBentoSpanChange={handleBentoSpanChange}
+            onSave={() => workspace.saveDashboard()}
             fit={fit}
             stacked={stacked}
             compact={exportState.busy === 'pdf'}

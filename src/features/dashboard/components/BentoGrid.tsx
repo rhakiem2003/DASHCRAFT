@@ -18,6 +18,7 @@ interface BentoGridProps {
   onFilterSelect: (selection: ChartFilterSelection[]) => void
   selectedWidgetId: string | null
   onSelect: (widgetId: string) => void
+  onEdit: (widgetId: string) => void
   onCode: (widgetId: string) => void
   onResize: (widget: ChartWidgetConfig, size: ChartLayoutSize) => void
   onDuplicate: (widgetId: string) => void
@@ -50,6 +51,7 @@ export function BentoGrid({
   onFilterSelect,
   selectedWidgetId,
   onSelect,
+  onEdit,
   onCode,
   onResize,
   onDuplicate,
@@ -248,7 +250,7 @@ export function BentoGrid({
                 columns={columns}
                 selected={selectedWidgetId === widget.id}
                 onSelect={() => onSelect(widget.id)}
-                onEdit={() => onSelect(widget.id)}
+                onEdit={() => onEdit(widget.id)}
                 onCode={() => onCode(widget.id)}
                 onDuplicate={() => onDuplicate(widget.id)}
                 onMoveUp={() => onMove(widget.id, 'up')}
@@ -265,7 +267,7 @@ export function BentoGrid({
                 filterState={filterState}
                 onFilterSelect={onFilterSelect}
                 selected={selectedWidgetId === widget.id}
-                onEdit={() => onSelect(widget.id)}
+                onEdit={() => onEdit(widget.id)}
                 onCode={() => onCode(widget.id)}
                 onResize={(size) => onResize(widget, size)}
                 onDuplicate={() => onDuplicate(widget.id)}

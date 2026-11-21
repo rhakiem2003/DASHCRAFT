@@ -7,14 +7,8 @@ import type {
 import { chooseDateGroup, dimensionScore, numericScore } from './recommendation-scoring'
 
 function buildKpis(numericColumns: DatasetColumn[]): KpiRecommendation[] {
-  const kpis: KpiRecommendation[] = [
-    {
-      title: 'Jumlah Baris',
-      reason: 'Menghitung jumlah record pada dataset.',
-      metric: 'count',
-      numberFormat: 'integer',
-    },
-  ]
+  // Dataset row count remains available as metadata; it is not a default KPI visual.
+  const kpis: KpiRecommendation[] = []
 
   for (const column of numericColumns.slice(0, 3)) {
     kpis.push({

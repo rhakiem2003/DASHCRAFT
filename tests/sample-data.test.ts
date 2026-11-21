@@ -144,9 +144,10 @@ describe('rekomendasi dashboard otomatis', () => {
   it('menyusun KPI dan grafik yang dapat dijelaskan', () => {
     const recommendation = buildRecommendation(dataset)
 
-    expect(recommendation.kpis).toHaveLength(4)
-    expect(recommendation.kpis[0].metric).toBe('count')
+    expect(recommendation.kpis).toHaveLength(3)
+    expect(recommendation.kpis.every((kpi) => kpi.metric === 'sum' && kpi.fieldId)).toBe(true)
     expect(recommendation.kpis.map((kpi) => kpi.title)).toContain('Total Revenue')
+    expect(recommendation.kpis.map((kpi) => kpi.title)).not.toContain('Jumlah Baris')
     expect(recommendation.charts).toHaveLength(5)
 
     const [trend, comparison, proportion, ranking, matrix] = recommendation.charts

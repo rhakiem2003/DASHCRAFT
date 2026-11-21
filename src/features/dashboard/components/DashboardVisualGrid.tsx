@@ -4,6 +4,7 @@ import type { BentoPresetId, BentoSpan, ChartLayoutSize, ChartWidgetConfig, Dash
 import type { ActiveFilterState, ChartFilterSelection } from '@/domain/filter.types'
 import { composeFlowLayout } from '@/services/flow-layout.service'
 import { BentoGrid } from './BentoGrid'
+import { FreeformCanvas } from './FreeformCanvas'
 import { ChartCard } from './ChartCard'
 import { KpiCard } from './KpiCard'
 
@@ -17,17 +18,21 @@ interface DashboardVisualGridProps {
   onFilterSelect: (selection: ChartFilterSelection[]) => void
   selectedWidgetId: string | null
   onSelect: (widgetId: string) => void
+  onEdit: (widgetId: string) => void
   onCode: (widgetId: string) => void
   onResize: (widget: ChartWidgetConfig, size: ChartLayoutSize) => void
   onDuplicate: (widgetId: string) => void
   onMove: (widgetId: string, direction: 'up' | 'down') => void
   onDelete: (widget: KpiWidgetConfig | ChartWidgetConfig) => void
-  layoutMode?: 'flow' | 'bento'
+  layoutMode?: 'flow' | 'bento' | 'freeform'
   orderedWidgets?: DashboardWidget[]
+  freeformEditMode?: boolean
+  onFreeformEditModeChange?: (editing: boolean) => void
   bentoEditMode?: boolean
   bentoPreset?: BentoPresetId
   onBentoWidgetsChange?: (widgets: DashboardWidget[]) => void
   onBentoSpanChange?: (widget: DashboardWidget, span: BentoSpan) => void
+  onSave: () => Promise<boolean>
   fit?: boolean
   stacked?: boolean
   compact?: boolean
@@ -43,6 +48,7 @@ export function DashboardVisualGrid({
   onFilterSelect,
   selectedWidgetId,
   onSelect,
+  onEdit,
   onCode,
   onResize,
   onDuplicate,
@@ -50,10 +56,13 @@ export function DashboardVisualGrid({
   onDelete,
   layoutMode = 'flow',
   orderedWidgets = [],
+  freeformEditMode = false,
+  onFreeformEditModeChange = () => {},
   bentoEditMode = false,
   bentoPreset = 'default',
   onBentoWidgetsChange,
   onBentoSpanChange,
+  onSave,
   fit = false,
   stacked = false,
   compact = false,
@@ -83,6 +92,31 @@ export function DashboardVisualGrid({
     return Math.max(minRow, (chartGridHeight - gap * (rows - 1)) / rows)
   }, [flowFit, chartGridHeight, flowLayout.rows, compact])
 
+  if (layoutMode === 'freeform' && onBentoWidgetsChange) {
+    return (
+      <FreeformCanvas
+        widgets={orderedWidgets}
+        isEditing={freeformEditMode}
+        onEditingChange={onFreeformEditModeChange}
+        columns={columns}
+        rows={rows}
+        totalRowCount={totalRowCount}
+        filterState={filterState}
+        onFilterSelect={onFilterSelect}
+        selectedWidgetId={selectedWidgetId}
+        onSelect={onSelect}
+        onEdit={onEdit}
+        onCode={onCode}
+        onResize={onResize}
+        onDuplicate={onDuplicate}
+        onMove={onMove}
+        onDelete={onDelete}
+        onWidgetsChange={onBentoWidgetsChange}
+        onSave={onSave}
+      />
+    )
+  }
+
   if (layoutMode === 'bento' && onBentoWidgetsChange && onBentoSpanChange) {
     return (
       <BentoGrid
@@ -94,6 +128,7 @@ export function DashboardVisualGrid({
         onFilterSelect={onFilterSelect}
         selectedWidgetId={selectedWidgetId}
         onSelect={onSelect}
+        onEdit={onEdit}
         onCode={onCode}
         onResize={onResize}
         onDuplicate={onDuplicate}
@@ -123,7 +158,7 @@ export function DashboardVisualGrid({
               columns={columns}
               selected={selectedWidgetId === widget.id}
               onSelect={() => onSelect(widget.id)}
-              onEdit={() => onSelect(widget.id)}
+              onEdit={() => onEdit(widget.id)}
               onCode={() => onCode(widget.id)}
               onDuplicate={() => onDuplicate(widget.id)}
               onMoveUp={() => onMove(widget.id, 'up')}
@@ -161,7 +196,7 @@ export function DashboardVisualGrid({
               filterState={filterState}
               onFilterSelect={onFilterSelect}
               selected={selectedWidgetId === widget.id}
-              onEdit={() => onSelect(widget.id)}
+              onEdit={() => onEdit(widget.id)}
               onCode={() => onCode(widget.id)}
               onResize={(size) => onResize(widget, size)}
               onDuplicate={() => onDuplicate(widget.id)}

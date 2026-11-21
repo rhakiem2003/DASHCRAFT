@@ -224,6 +224,23 @@ describe('buildDashboardFromPlan', () => {
     expect(() => buildDashboardFromPlan({ widgets: [{ kind: 'chart', title: 'X', chartType: 'bar', categoryFieldId: 'col_0', valueFieldId: 'col_0', aggregation: 'sum', dateGroup: 'month', sort: 'none', limit: 5 }] }, dataset)).toThrow()
   })
 
+  it('melewati KPI hitung baris bawaan dari hasil AI', async () => {
+    const dataset = await baseDataset()
+    const rowCountKpi = {
+      kind: 'kpi',
+      title: 'Jumlah Baris',
+      metric: 'count',
+      numberFormat: 'integer',
+    }
+    const { dashboard, skipped } = buildDashboardFromPlan({
+      widgets: [rowCountKpi, goodChart],
+    }, dataset)
+
+    expect(skipped).toBe(1)
+    expect(dashboard.widgets.some((widget) => widget.title === 'Jumlah Baris')).toBe(false)
+    expect(dashboard.widgets.some((widget) => widget.kind === 'chart')).toBe(true)
+  })
+
   it('mengabaikan background dengan warna tidak valid', async () => {
     const dataset = await baseDataset()
     const { dashboard } = buildDashboardFromPlan({
