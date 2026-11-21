@@ -1,4 +1,4 @@
-import type { Dataset, DatasetColumn } from '@/domain/dataset.types'
+import type { Dataset } from '@/domain/dataset.types'
 import { getCategoryLabel, toDate, toNumber } from '@/lib/value-utils'
 
 function formatNumber(value: number): string {
