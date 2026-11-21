@@ -7,11 +7,13 @@ import type { ActiveFilterState, ChartFilterSelection } from '@/domain/filter.ty
 import { ChartCard } from './ChartCard'
 import { KpiCard } from './KpiCard'
 import { Button } from '@/components/ui/button'
-import { RotateCcw, Undo2, Redo2, Save, Move, Grid3X3, Magnet, Check, PencilRuler } from 'lucide-react'
+import { RotateCcw, Undo2, Redo2, Save, Move, Grid3X3, Magnet, Check } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface FreeformCanvasProps {
   widgets: DashboardWidget[]
+  isEditing: boolean
+  onEditingChange: (editing: boolean) => void
   columns: DatasetColumn[]
   rows: DatasetRow[]
   totalRowCount: number
@@ -31,6 +33,8 @@ interface FreeformCanvasProps {
 
 export function FreeformCanvas({
   widgets,
+  isEditing,
+  onEditingChange,
   columns,
   rows,
   totalRowCount,
@@ -52,7 +56,6 @@ export function FreeformCanvas({
   const [zIndexMap, setZIndexMap] = useState<Record<string, number>>({})
   const [highestZ, setHighestZ] = useState<number>(10)
   const [showGrid, setShowGrid] = useState(true)
-  const [isEditing, setIsEditing] = useState(true)
   const previousWidgetIds = useRef(new Set(widgets.map((widget) => widget.id)))
   const [snapToGrid, setSnapToGrid] = useState(true)
   const [alignmentGuides, setAlignmentGuides] = useState<{ vertical: number | null; horizontal: number | null }>({ vertical: null, horizontal: null })
@@ -82,7 +85,7 @@ export function FreeformCanvas({
   useEffect(() => {
     const addedWidget = positionedWidgets.find((widget) => !previousWidgetIds.current.has(widget.id))
     if (addedWidget) {
-      setIsEditing(true)
+      onEditingChange(true)
       requestAnimationFrame(() => {
         const nodes = containerRef.current?.querySelectorAll<HTMLElement>('[data-freeform-widget-id]')
         const target = Array.from(nodes ?? []).find((node) => node.dataset.freeformWidgetId === addedWidget.id)
@@ -90,7 +93,7 @@ export function FreeformCanvas({
       })
     }
     previousWidgetIds.current = new Set(widgets.map((widget) => widget.id))
-  }, [widgets, positionedWidgets])
+  }, [widgets, positionedWidgets, onEditingChange])
 
   // Legacy dashboards may not have persisted `visible`; only explicit false hides a widget.
   const activeWidgets = positionedWidgets.filter((widget) => widget.visible !== false)
@@ -167,55 +170,48 @@ export function FreeformCanvas({
 
   function handleSaveAndViewDashboard() {
     void onSave().then((saved) => {
-      if (saved) setIsEditing(false)
+      if (saved) onEditingChange(false)
     })
   }
 
   return (
     <div className="freeform-workspace relative flex flex-col gap-3">
-      {/* Freeform Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-card/60 px-4 py-2 backdrop-blur-sm" data-export-exclude>
-        <div className="min-w-0 text-xs text-muted-foreground">
-          <span className="font-medium text-foreground">Mode Kanvas Bebas (Freeform)</span>
-          <span className="ml-2">{isEditing ? '· Edit posisi dan ukuran widget sesuka Anda.' : '· Tampilan dashboard menggunakan posisi Freeform yang tersimpan.'}</span>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {isEditing ? (
-            <>
-              <Button variant={showGrid ? 'default' : 'outline'} size="sm" aria-pressed={showGrid} onClick={() => setShowGrid((value) => !value)} className="h-7 gap-1 px-2.5 text-xs" title="Tampilkan/sembunyikan garis grid">
-                <Grid3X3 className="size-3.5" /> Grid
-              </Button>
-              <Button variant={snapToGrid ? 'default' : 'outline'} size="sm" aria-pressed={snapToGrid} onClick={() => setSnapToGrid((value) => !value)} className="h-7 gap-1 px-2.5 text-xs" title="Snap ke grid dan garis sejajar">
-                <Magnet className="size-3.5" /> Snap
-              </Button>
-              <Button variant="outline" size="sm" onClick={handleUndo} disabled={historyIndex <= 0} className="h-7 gap-1 px-2.5 text-xs" title="Undo perubahan layout">
-                <Undo2 className="size-3.5" /> Undo
-              </Button>
-              <Button variant="outline" size="sm" onClick={handleRedo} disabled={historyIndex >= history.length - 1} className="h-7 gap-1 px-2.5 text-xs" title="Redo perubahan layout">
-                <Redo2 className="size-3.5" /> Redo
-              </Button>
-              <Button variant="outline" size="sm" onClick={handleResetLayout} className="h-7 gap-1 px-2.5 text-xs" title="Reset posisi semua widget">
-                <RotateCcw className="size-3.5" /> Reset
-              </Button>
-              <Button variant="default" size="sm" onClick={() => void onSave()} className="h-7 gap-1 px-2.5 text-xs" title="Simpan posisi Freeform tanpa keluar dari mode ini">
-                <Save className="size-3.5" /> Simpan
-              </Button>
-              <Button variant="outline" size="sm" onClick={handleSaveAndViewDashboard} className="h-7 gap-1 px-2.5 text-xs" title="Simpan dan lihat dashboard dengan layout Freeform">
-                <Check className="size-3.5" /> Simpan & lihat dashboard
-              </Button>
-            </>
-          ) : (
-            <Button variant="default" size="sm" onClick={() => setIsEditing(true)} className="h-7 gap-1 px-2.5 text-xs" title="Kembali mengedit posisi widget">
-              <PencilRuler className="size-3.5" /> Edit layout
+      {isEditing ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-card/60 px-4 py-2 backdrop-blur-sm" data-export-exclude>
+          <div className="min-w-0 text-xs text-muted-foreground">
+            <span className="font-medium text-foreground">Edit layout Freeform</span>
+            <span className="ml-2">· Atur posisi dan ukuran widget sesuka Anda.</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button variant={showGrid ? 'default' : 'outline'} size="sm" aria-pressed={showGrid} onClick={() => setShowGrid((value) => !value)} className="h-7 gap-1 px-2.5 text-xs" title="Tampilkan/sembunyikan garis grid">
+              <Grid3X3 className="size-3.5" /> Grid
             </Button>
-          )}
+            <Button variant={snapToGrid ? 'default' : 'outline'} size="sm" aria-pressed={snapToGrid} onClick={() => setSnapToGrid((value) => !value)} className="h-7 gap-1 px-2.5 text-xs" title="Snap ke grid dan garis sejajar">
+              <Magnet className="size-3.5" /> Snap
+            </Button>
+            <Button variant="outline" size="sm" onClick={handleUndo} disabled={historyIndex <= 0} className="h-7 gap-1 px-2.5 text-xs" title="Undo perubahan layout">
+              <Undo2 className="size-3.5" /> Undo
+            </Button>
+            <Button variant="outline" size="sm" onClick={handleRedo} disabled={historyIndex >= history.length - 1} className="h-7 gap-1 px-2.5 text-xs" title="Redo perubahan layout">
+              <Redo2 className="size-3.5" /> Redo
+            </Button>
+            <Button variant="outline" size="sm" onClick={handleResetLayout} className="h-7 gap-1 px-2.5 text-xs" title="Reset posisi semua widget">
+              <RotateCcw className="size-3.5" /> Reset
+            </Button>
+            <Button variant="default" size="sm" onClick={() => void onSave()} className="h-7 gap-1 px-2.5 text-xs" title="Simpan posisi Freeform tanpa keluar dari mode ini">
+              <Save className="size-3.5" /> Simpan
+            </Button>
+            <Button variant="outline" size="sm" onClick={handleSaveAndViewDashboard} className="h-7 gap-1 px-2.5 text-xs" title="Simpan dan lihat dashboard dengan layout Freeform">
+              <Check className="size-3.5" /> Simpan & lihat dashboard
+            </Button>
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {/* Canvas Area */}
       <div
         ref={containerRef}
-        className="relative w-full rounded-xl border border-dashed border-border/80 bg-background/40 overflow-hidden"
+        className={`relative w-full rounded-xl overflow-hidden ${isEditing ? 'border border-dashed border-border/80 bg-background/40' : 'border border-transparent bg-transparent'}`}
         style={{ minHeight: `${maxCanvasHeight}px`, ...gridBackground }}
       >
         {activeWidgets.length === 0 ? (

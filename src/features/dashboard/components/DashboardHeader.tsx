@@ -58,6 +58,8 @@ interface DashboardHeaderProps {
   onExport: (format: ExportFormat, pdfLayout?: PdfLayout) => void
   layoutMode: 'flow' | 'bento' | 'freeform'
   onLayoutModeChange: (mode: 'flow' | 'bento' | 'freeform') => void
+  freeformEditMode: boolean
+  onFreeformEditModeChange: (editing: boolean) => void
   bentoPreset: BentoPresetId
   onPresetChange: (preset: BentoPresetId) => void
   onBentoReset: () => void
@@ -92,6 +94,8 @@ export function DashboardHeader({
   onExport,
   layoutMode,
   onLayoutModeChange,
+  freeformEditMode,
+  onFreeformEditModeChange,
   bentoPreset,
   onPresetChange,
   onBentoReset,
@@ -200,6 +204,20 @@ export function DashboardHeader({
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+
+        {layoutMode === 'freeform' && !freeformEditMode ? (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => onFreeformEditModeChange(true)}
+            className="h-8 gap-1.5 px-2.5"
+            aria-label="Edit layout Freeform"
+            title="Kembali mengedit posisi dan ukuran widget"
+          >
+            <PencilRuler className="size-3.5" />
+            Edit
+          </Button>
+        ) : null}
 
         {layoutMode === 'bento' ? (
           <Button

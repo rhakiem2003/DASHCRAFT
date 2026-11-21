@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Info, LayoutDashboard, LineChart } from 'lucide-react'
@@ -44,6 +44,11 @@ export function DashboardBuilderPage() {
   const [timelineOpen, setTimelineOpen] = useState(false)
   const [codeWidgetId, setCodeWidgetId] = useState<string | null>(null)
   const [bentoEditMode, setBentoEditMode] = useState(false)
+  const [freeformEditState, setFreeformEditState] = useState({ dashboardId, editing: false })
+  const freeformEditMode = freeformEditState.dashboardId === dashboardId && freeformEditState.editing
+  const setFreeformEditMode = useCallback((editing: boolean) => {
+    setFreeformEditState({ dashboardId, editing })
+  }, [dashboardId])
   const exportState = useDashboardExport({
     dashboard: workspace.dashboard ?? null,
     dataset: workspace.dataset ?? null,
@@ -157,13 +162,16 @@ export function DashboardBuilderPage() {
 
   function handleLayoutModeChange(mode: 'flow' | 'bento' | 'freeform') {
     if (mode === 'bento') {
+      setFreeformEditMode(false)
       workspace.setLayout({ mode: 'bento', preset: bentoPreset })
       workspace.setWidgets(applyBentoPreset(workspace.orderedWidgets, bentoPreset))
     } else if (mode === 'freeform') {
+      setFreeformEditMode(true)
       workspace.setLayout({ mode: 'freeform' })
       workspace.setWidgets(ensureFreeformPositions(workspace.orderedWidgets))
       setBentoEditMode(false)
     } else {
+      setFreeformEditMode(false)
       workspace.setLayout({ mode: 'flow' })
       setBentoEditMode(false)
     }
@@ -258,6 +266,8 @@ export function DashboardBuilderPage() {
           onExport={(format, pdfLayout) => void exportState.exportAs(format, pdfLayout)}
           layoutMode={layoutMode}
           onLayoutModeChange={handleLayoutModeChange}
+          freeformEditMode={freeformEditMode}
+          onFreeformEditModeChange={setFreeformEditMode}
           bentoPreset={bentoPreset}
           onPresetChange={handleBentoPresetChange}
           onBentoReset={handleBentoReset}
@@ -311,6 +321,8 @@ export function DashboardBuilderPage() {
             onDelete={workspace.requestDelete}
             layoutMode={layoutMode}
             orderedWidgets={workspace.orderedWidgets}
+            freeformEditMode={freeformEditMode}
+            onFreeformEditModeChange={setFreeformEditMode}
             bentoEditMode={bentoEditMode}
             bentoPreset={bentoPreset}
             onBentoWidgetsChange={workspace.setWidgets}

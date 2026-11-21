@@ -26,6 +26,8 @@ interface DashboardVisualGridProps {
   onDelete: (widget: KpiWidgetConfig | ChartWidgetConfig) => void
   layoutMode?: 'flow' | 'bento' | 'freeform'
   orderedWidgets?: DashboardWidget[]
+  freeformEditMode?: boolean
+  onFreeformEditModeChange?: (editing: boolean) => void
   bentoEditMode?: boolean
   bentoPreset?: BentoPresetId
   onBentoWidgetsChange?: (widgets: DashboardWidget[]) => void
@@ -54,6 +56,8 @@ export function DashboardVisualGrid({
   onDelete,
   layoutMode = 'flow',
   orderedWidgets = [],
+  freeformEditMode = false,
+  onFreeformEditModeChange = () => {},
   bentoEditMode = false,
   bentoPreset = 'default',
   onBentoWidgetsChange,
@@ -92,6 +96,8 @@ export function DashboardVisualGrid({
     return (
       <FreeformCanvas
         widgets={orderedWidgets}
+        isEditing={freeformEditMode}
+        onEditingChange={onFreeformEditModeChange}
         columns={columns}
         rows={rows}
         totalRowCount={totalRowCount}
