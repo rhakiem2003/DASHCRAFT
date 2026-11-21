@@ -129,6 +129,15 @@ describe('dashboard helpers', () => {
     expect(dashboard.filters[0].label).toBe('Cabang')
   })
 
+  it('menerapkan hanya rekomendasi grafik yang dipilih pengguna', () => {
+    const manual = createDashboardFromDataset(dataset(), [])
+    const selected = createDashboardFromDataset(dataset(), [0])
+
+    expect(manual.widgets.every((widget) => widget.kind === 'kpi')).toBe(true)
+    expect(selected.widgets.filter((widget) => widget.kind === 'chart')).toHaveLength(1)
+    expect(selected.widgets.find((widget) => widget.kind === 'chart')?.description).toBeTruthy()
+  })
+
   it('menomori ulang widget secara berurutan', () => {
     const widgets = reindexWidgets([kpi('a', 9, 'A'), chart('b', 4, 'B')])
     expect(widgets.map((widget) => widget.order)).toEqual([0, 1])

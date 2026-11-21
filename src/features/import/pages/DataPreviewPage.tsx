@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Info, LayoutDashboard, Sparkles } from 'lucide-react'
+import { ArrowLeft, ArrowRight, BarChart3, Info, Sparkles } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { EmptyState } from '@/components/common/EmptyState'
@@ -22,6 +22,7 @@ import { DatasetSummary } from '../components/DatasetSummary'
 import { DatasetWarnings } from '../components/DatasetWarnings'
 import { SourceLinkPanel } from '../components/SourceLinkPanel'
 import { AiGenerateDialog } from '../components/AiGenerateDialog'
+import { DashboardRecommendationsDialog } from '../components/DashboardRecommendationsDialog'
 import { DataPreviewTable } from '../components/DataPreviewTable'
 import { DataPrepPanel } from '../components/DataPrepPanel'
 import { ColumnProfilePanel } from '../components/ColumnProfilePanel'
@@ -42,6 +43,7 @@ export function DataPreviewPage() {
   useDatasetAutosave(dataset)
   const problems = useMemo(() => (dataset ? detectProblems(dataset) : []), [dataset])
   const [aiOpen, setAiOpen] = useState(false)
+  const [manualOpen, setManualOpen] = useState(false)
 
   if (status === 'loading') {
     return (
@@ -68,10 +70,10 @@ export function DataPreviewPage() {
     )
   }
 
-  const handleCreateDashboard = () => {
-    const dashboard = createDashboard(dataset)
+  const handleCreateDashboard = (selectedChartIndexes: number[]) => {
+    const dashboard = createDashboard(dataset, selectedChartIndexes)
     toast.success('Dashboard dibuat', {
-      description: 'KPI dan grafik awal sudah disiapkan dari data Anda.',
+      description: `${dashboard.widgets.length} visual disiapkan dari rekomendasi data Anda.`,
     })
     navigate(`/builder/${dashboard.id}`)
   }
@@ -127,21 +129,42 @@ export function DataPreviewPage() {
               <Badge variant="outline">Sheet: {dataset.sourceSheetName}</Badge>
             ) : null}
           </div>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {dataset.sourceFileName} · diperbarui {formatRelativeTime(dataset.updatedAt)}
-          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p className="text-sm text-muted-foreground">
+              {dataset.sourceFileName} · diperbarui {formatRelativeTime(dataset.updatedAt)}
+            </p>
+            <Link to="/" className="text-xs font-medium text-brand underline-offset-2 hover:underline">
+              Ganti file
+            </Link>
+          </div>
         </div>
-        <div className="flex shrink-0 gap-2">
-          <Button variant="outline" asChild>
-            <Link to="/">Ganti file</Link>
+        <div className="grid w-full gap-2 sm:w-[min(100%,460px)] sm:grid-cols-2">
+          <Button
+            variant="outline"
+            onClick={() => setManualOpen(true)}
+            className="group h-auto min-h-[76px] justify-start gap-3 border-2 border-brand/50 bg-card px-3.5 py-3 text-left shadow-sm hover:border-brand hover:bg-brand-soft/50"
+          >
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand">
+              <BarChart3 className="size-5" />
+            </span>
+            <span className="min-w-0 flex-1 whitespace-normal">
+              <span className="block text-sm font-semibold text-foreground">Buat Manual</span>
+              <span className="mt-0.5 block text-[11px] font-normal leading-snug text-muted-foreground">Pilih rekomendasi visual sebelum membuat</span>
+            </span>
+            <ArrowRight className="size-4 shrink-0 text-brand transition-transform group-hover:translate-x-0.5" />
           </Button>
-          <Button variant="outline" onClick={handleCreateDashboard}>
-            <LayoutDashboard className="size-4" />
-            Buat Manual
-          </Button>
-          <Button onClick={() => setAiOpen(true)}>
-            <Sparkles className="size-4" />
-            Buat dengan AI
+          <Button
+            onClick={() => setAiOpen(true)}
+            className="group h-auto min-h-[76px] justify-start gap-3 border border-brand bg-brand px-3.5 py-3 text-left text-white shadow-md shadow-brand/15 hover:bg-brand/90"
+          >
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-white/15 text-white">
+              <Sparkles className="size-5" />
+            </span>
+            <span className="min-w-0 flex-1 whitespace-normal">
+              <span className="block text-sm font-semibold">Buat dengan AI</span>
+              <span className="mt-0.5 block text-[11px] font-normal leading-snug text-white/80">AI menyusun lima ide visual terbaik</span>
+            </span>
+            <ArrowRight className="size-4 shrink-0 text-white transition-transform group-hover:translate-x-0.5" />
           </Button>
         </div>
       </div>
@@ -183,6 +206,12 @@ export function DataPreviewPage() {
         </section>
       </div>
 
+      <DashboardRecommendationsDialog
+        open={manualOpen}
+        onOpenChange={setManualOpen}
+        dataset={dataset}
+        onCreate={handleCreateDashboard}
+      />
       <AiGenerateDialog
         open={aiOpen}
         onOpenChange={setAiOpen}

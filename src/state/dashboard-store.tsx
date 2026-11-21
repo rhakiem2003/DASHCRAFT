@@ -30,7 +30,7 @@ interface DashboardStoreValue {
     columnId: string,
     displayName: string,
   ) => Dataset | null
-  createDashboard: (dataset: Dataset) => Dashboard
+  createDashboard: (dataset: Dataset, selectedChartIndexes?: number[]) => Dashboard
   createDashboardWith: (dashboard: Dashboard) => Dashboard
   setDashboardLayout: (dashboardId: string, layout: DashboardLayout | undefined) => void
   setDashboardWidgets: (dashboardId: string, widgets: DashboardWidget[]) => void
@@ -150,8 +150,8 @@ export function DashboardStoreProvider({ children }: { children: ReactNode }) {
     [datasets],
   )
 
-  const createDashboard = useCallback((dataset: Dataset): Dashboard => {
-    const dashboard = createDashboardFromDataset(dataset)
+  const createDashboard = useCallback((dataset: Dataset, selectedChartIndexes?: number[]): Dashboard => {
+    const dashboard = createDashboardFromDataset(dataset, selectedChartIndexes)
     setDashboards((previous) => [dashboard, ...previous])
     setFilterStates((previous) => ({ ...previous, [dashboard.id]: EMPTY_FILTER_STATE }))
     setDirtyIds((previous) => ({ ...previous, [dashboard.id]: true }))

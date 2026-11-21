@@ -211,6 +211,11 @@ describe('konfigurasi request untuk Gemini 3.x', () => {
       expect(bodies[0]).toContain('"thinkingLevel":"low"')
       expect(bodies[0]).not.toContain('thinkingBudget')
       expect(bodies[0]).toContain('"maxOutputTokens":6000')
+      const request = JSON.parse(bodies[0]) as { contents: Array<{ parts: Array<{ text?: string }> }> }
+      const datasetContext = request.contents[0]?.parts[0]?.text ?? ''
+      expect(datasetContext).toContain('"distinctCount":2')
+      expect(datasetContext).toContain('"nullCount":0')
+      expect(datasetContext).not.toContain('Kopi')
     } finally {
       globalThis.fetch = original
     }

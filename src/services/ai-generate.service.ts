@@ -90,7 +90,9 @@ How the layout engine works (design with it, not against it):
 Design rules:
 - Use ONLY the exact column ids supplied in the user message for fieldId/categoryFieldId/valueFieldId/seriesFieldId. Never invent columns.
 - Numeric aggregations (sum/average/min/max) require a number column; count works on any column. categoryFieldId must differ from seriesFieldId. dateGroup only matters for date categories.
-- Compose 4-8 widgets: 2-4 KPIs that answer the goal, then 2-5 charts. Make the first chart the hero (the single most important visual), give it span w8 h3 or w8 h4; pair it with a complementary chart (donut/pie for share, line for trend, table for detail). Vary chart types — never all columns.
+- Return exactly 5 distinct chart recommendations, plus up to 2 meaningful numeric KPIs when the available columns support them. The five charts are options for the user to review before creating the dashboard; make each answer a different analytical question, not five cosmetic variations of one chart. Use a varied and appropriate mix (for example trend, category comparison, contribution, ranking, relationship, or detail) based only on the available columns. Never invent measures or repeat the same field/aggregation/type combination merely to reach five.
+- Make the first chart the strongest recommendation and give it span w8 h3 or w8 h4. Give the remaining charts complementary emphasis hints. Use different category fields or analytical questions where the dataset supports them; avoid duplicate field/aggregation/type combinations.
+- Never create a default row-count KPI. KPI cards must explain a meaningful numeric measure such as total revenue, average value, highest value, or another useful numeric field. If the dataset does not support two meaningful KPIs, use the best available numeric summaries without inventing columns.
 - Titles and descriptions in Indonesian, specific to the data (e.g. "Penjualan per Negara Bagian", not "Grafik 1"). Keep descriptions to 6 words or fewer; omit optional fields you do not need.
 - Commit to a cohesive palette: one dominant hue family plus 1-2 accents. Use background (solid or a subtle 2-stop gradient) and cardStyle on the hero and KPI cards to build hierarchy; keep text readable on every card background (light text on dark cards is handled by the app theme, so prefer either light cards with dark text or a fully dark scheme). All colours must be 6-digit hex.
 - If a reference image is supplied, imitate its layout hierarchy, chart mix and colour mood using layoutPreset + spans + background + cardStyle.
@@ -201,6 +203,11 @@ export async function generateDashboardPlan(input: AiGenerateInput): Promise<Rec
     id: column.id,
     name: column.displayName,
     type: column.type,
+    distinctCount: column.distinctCount,
+    nullCount: column.nullCount,
+    completeness: input.dataset.rowCount > 0
+      ? Number(((input.dataset.rowCount - column.nullCount) / input.dataset.rowCount).toFixed(3))
+      : 0,
   }))
   const parts: Array<Record<string, unknown>> = [{
     text: `Dataset: ${input.dataset.name} (${input.dataset.rowCount} baris).\nKolom (gunakan id persis):\n${JSON.stringify(columns)}\n\nTujuan / contoh dashboard yang diinginkan:\n${input.description.trim() || 'Dashboard ringkas yang menonjolkan angka utama dan tren.'}`,
@@ -291,6 +298,11 @@ export function buildDashboardFromPlan(plan: Record<string, unknown>, dataset: D
     if (!raw || typeof raw !== 'object') { skipped += 1; return }
     const record = raw as Record<string, unknown>
     const kind = record.kind === 'kpi' ? 'kpi' : 'chart'
+    // AI-generated count KPIs without a field represent row count; keep row count as metadata, not a visual.
+    if (kind === 'kpi' && record.metric === 'count' && (typeof record.fieldId !== 'string' || !record.fieldId)) {
+      skipped += 1
+      return
+    }
     const current = kind === 'kpi'
       ? createDefaultKpiWidget(columns, index)
       : createDefaultChartWidget(columns, index)
