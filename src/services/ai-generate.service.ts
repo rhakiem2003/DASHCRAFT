@@ -5,11 +5,12 @@ import { applyWidgetJson } from './widget-code.service'
 import { presetSpanFor, sanitizeBentoSpan } from './bento.service'
 import { createDefaultChartWidget, createDefaultKpiWidget, reindexWidgets } from '@/state/dashboard-widgets'
 import { GEMINI_KEY_STORAGE } from './ai-advisor.service'
+import { explainGeminiHttpError, GeminiHttpError, GEMINI_MODELS, isRetryableGeminiStatus, waitForRetry } from './gemini-api.service'
 
-const GEMINI_MODEL = 'gemini-3.8-flash'
 const PRESETS: BentoPresetId[] = ['default', 'besar-kiri', 'besar-kanan', 'besar-atas']
-const STREAM_TIMEOUT_MS = 180_000
-const STREAM_STALL_MS = 60_000
+const STREAM_TIMEOUT_MS = 90_000
+const STREAM_STALL_MS = 35_000
+const MAX_TRANSIENT_RETRIES = 1
 
 export interface AiGenerateProgress {
   receivedChars: number
@@ -28,7 +29,7 @@ export interface AiGenerateInput {
 
 /** Split an SSE buffer into complete events plus the unfinished remainder. */
 export function parseSseEvents(buffer: string): { events: string[]; rest: string } {
-  const parts = buffer.split('\n\n')
+  const parts = buffer.split(/\r?\n\r?\n|\r\r/)
   const rest = parts.pop() ?? ''
   return { events: parts.filter((part) => part.trim().length > 0), rest }
 }
@@ -36,7 +37,7 @@ export function parseSseEvents(buffer: string): { events: string[]; rest: string
 /** Extract generated text from one SSE event; surface API error payloads. */
 export function extractChunkText(event: string): string {
   let text = ''
-  for (const line of event.split('\n')) {
+  for (const line of event.split(/\r\n|\r|\n/)) {
     if (!line.startsWith('data:')) continue
     const payload = line.slice(5).trim()
     if (!payload || payload === '[DONE]') continue
@@ -112,7 +113,7 @@ function parsePlan(text: string): Record<string, unknown> {
 function requestBody(parts: Array<Record<string, unknown>>, withThinkingConfig: boolean): string {
   const generationConfig: Record<string, unknown> = {
     temperature: 0.4,
-    maxOutputTokens: 8000,
+    maxOutputTokens: 6000,
     responseMimeType: 'application/json',
   }
   // Gemini 3.x hanya menerima thinkingLevel; thinkingBudget ditolak 400, dan
@@ -125,14 +126,6 @@ function requestBody(parts: Array<Record<string, unknown>>, withThinkingConfig: 
   })
 }
 
-class GeminiHttpError extends Error {
-  readonly status: number
-  constructor(message: string, status: number) {
-    super(message)
-    this.status = status
-  }
-}
-
 async function streamPlanText(
   apiKey: string,
   body: string,
@@ -140,7 +133,7 @@ async function streamPlanText(
   onProgress?: (progress: AiGenerateProgress) => void,
   onActivity?: () => void,
 ): Promise<string> {
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent?alt=sse`, {
+  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODELS.dashboardPlan}:streamGenerateContent?alt=sse`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body,
@@ -180,7 +173,30 @@ async function streamPlanText(
   return text
 }
 
+async function streamPlanTextWithRetry(
+  apiKey: string,
+  body: string,
+  signal: AbortSignal,
+  onProgress?: (progress: AiGenerateProgress) => void,
+  onActivity?: () => void,
+): Promise<string> {
+  for (let attempt = 0; attempt <= MAX_TRANSIENT_RETRIES; attempt += 1) {
+    try {
+      return await streamPlanText(apiKey, body, signal, onProgress, onActivity)
+    } catch (cause) {
+      const transientHttp = cause instanceof GeminiHttpError && isRetryableGeminiStatus(cause.status)
+      const transientNetwork = cause instanceof TypeError
+      if ((!transientHttp && !transientNetwork) || attempt >= MAX_TRANSIENT_RETRIES || signal.aborted) {
+        throw cause
+      }
+      await waitForRetry(650 * (attempt + 1), signal)
+    }
+  }
+  throw new Error('Gemini gagal menyelesaikan rancangan setelah percobaan ulang.')
+}
+
 export async function generateDashboardPlan(input: AiGenerateInput): Promise<Record<string, unknown>> {
+  if (input.signal?.aborted) throw new Error('Generasi dibatalkan.')
   const columns = input.dataset.columns.map((column) => ({
     id: column.id,
     name: column.displayName,
@@ -203,15 +219,15 @@ export async function generateDashboardPlan(input: AiGenerateInput): Promise<Rec
     stall = setTimeout(() => { abortReason = 'stall'; controller.abort() }, STREAM_STALL_MS)
   }
   const forwardAbort = () => controller.abort()
-  input.signal?.addEventListener('abort', forwardAbort)
+  input.signal?.addEventListener('abort', forwardAbort, { once: true })
   try {
     let text: string
     try {
-      text = await streamPlanText(input.apiKey, requestBody(parts, true), controller.signal, input.onProgress, kickStall)
+      text = await streamPlanTextWithRetry(input.apiKey, requestBody(parts, true), controller.signal, input.onProgress, kickStall)
     } catch (cause) {
       // Models that reject thinkingConfig get one retry without it.
       if (cause instanceof GeminiHttpError && cause.status === 400 && /thinking/i.test(cause.message)) {
-        text = await streamPlanText(input.apiKey, requestBody(parts, false), controller.signal, input.onProgress, kickStall)
+        text = await streamPlanTextWithRetry(input.apiKey, requestBody(parts, false), controller.signal, input.onProgress, kickStall)
       } else {
         throw cause
       }
@@ -222,8 +238,14 @@ export async function generateDashboardPlan(input: AiGenerateInput): Promise<Rec
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === 'AbortError') {
       if (input.signal?.aborted) throw new Error('Generasi dibatalkan.')
-      if (abortReason === 'stall') throw new Error('Koneksi ke AI tersendat — tidak ada data selama 1 menit. Coba lagi.')
-      throw new Error('AI tidak merespons dalam 3 menit. Coba lagi — biasanya ini gangguan jaringan sesaat.')
+      if (abortReason === 'stall') throw new Error('Koneksi ke AI tersendat — tidak ada data selama 35 detik. Coba lagi.')
+      throw new Error('AI tidak merespons dalam 90 detik. Coba lagi — periksa koneksi internet.')
+    }
+    if (cause instanceof GeminiHttpError) {
+      throw new Error(explainGeminiHttpError(cause.status, cause.message))
+    }
+    if (cause instanceof TypeError) {
+      throw new Error('Tidak dapat terhubung ke Gemini. Periksa internet, DNS, dan pembatasan jaringan browser.')
     }
     throw cause
   } finally {
