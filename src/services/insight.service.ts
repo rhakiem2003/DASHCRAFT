@@ -19,14 +19,17 @@ function numericSummary(dataset: Dataset, column: DatasetColumn): string | undef
 }
 
 function categorySummary(dataset: Dataset, column: DatasetColumn, measure?: DatasetColumn): string | undefined {
+  const maxCategories = 100
   const totals = new Map<string, number>()
   for (const row of dataset.rows) {
     const label = getCategoryLabel(row[column.id])
-    if (!label) continue
+    if (!label || label.length > 80) continue
+    // Protect the render path even if the column profiler's distinct count is stale.
+    if (!totals.has(label) && totals.size >= maxCategories) return undefined
     totals.set(label, (totals.get(label) ?? 0) + (measure ? toNumber(row[measure.id]) ?? 0 : 1))
   }
   const top = [...totals].sort((a, b) => b[1] - a[1])[0]
-  return top ? `${column.displayName} tertinggi: ${top[0]} (${formatNumber(top[1])}${measure ? ` ${measure.displayName}` : ' baris'}).` : undefined
+  return top ? column.displayName + ' tertinggi: ' + top[0] + ' (' + formatNumber(top[1]) + (measure ? ' ' + measure.displayName : ' baris') + ').' : undefined
 }
 
 export function buildAutoInsights(dataset: Dataset): string[] {
