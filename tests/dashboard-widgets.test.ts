@@ -3,6 +3,7 @@ import type { Dataset, DatasetColumn } from '@/domain/dataset.types'
 import type { ChartWidgetConfig, DashboardWidget, KpiWidgetConfig } from '@/domain/dashboard.types'
 import {
   createDashboardFromDataset,
+  isDefaultRowCountKpi,
   createDefaultChartWidget,
   createDefaultKpiWidget,
   duplicateDashboardWidget,
@@ -106,13 +107,24 @@ describe('default widget builders', () => {
 })
 
 describe('dashboard helpers', () => {
+  it('mengenali hanya KPI Jumlah Baris bawaan, bukan KPI count buatan pengguna', () => {
+    const defaultRowCount = {
+      ...kpi('rows', 0, 'Jumlah Baris'),
+      description: 'Menghitung jumlah record pada dataset.',
+    }
+    expect(isDefaultRowCountKpi(defaultRowCount)).toBe(true)
+    expect(isDefaultRowCountKpi({ ...defaultRowCount, description: undefined })).toBe(false)
+    expect(isDefaultRowCountKpi({ ...defaultRowCount, title: 'Jumlah Pesanan' })).toBe(false)
+  })
+
   it('membuat dashboard lengkap dari rekomendasi', () => {
     const dashboard = createDashboardFromDataset(dataset())
 
     expect(dashboard.datasetId).toBe('dataset-1')
     expect(dashboard.name).toBe('Dashboard Penjualan')
-    expect(dashboard.widgets).toHaveLength(3)
-    expect(dashboard.widgets.map((widget) => widget.order)).toEqual([0, 1, 2])
+    expect(dashboard.widgets).toHaveLength(2)
+    expect(dashboard.widgets.map((widget) => widget.order)).toEqual([0, 1])
+    expect(dashboard.widgets.some((widget) => widget.title === 'Jumlah Baris')).toBe(false)
     expect(dashboard.filters).toHaveLength(1)
     expect(dashboard.filters[0].label).toBe('Cabang')
   })

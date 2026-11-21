@@ -14,6 +14,15 @@ export function reindexWidgets(widgets: DashboardWidget[]): DashboardWidget[] {
   return widgets.map((widget, index) => ({ ...widget, order: index }))
 }
 
+/** Recognize only the built-in row-count KPI; preserve user-created count KPIs. */
+export function isDefaultRowCountKpi(widget: DashboardWidget): boolean {
+  return widget.kind === 'kpi'
+    && widget.title === 'Jumlah Baris'
+    && widget.metric === 'count'
+    && widget.fieldId === undefined
+    && widget.description === 'Menghitung jumlah record pada dataset.'
+}
+
 export function createDefaultKpiWidget(
   columns: DatasetColumn[],
   order: number,

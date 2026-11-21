@@ -26,6 +26,7 @@ import { saveWorkspace } from '@/db/persistence.service'
 import type { BentoLayoutDoc } from '@/domain/bento-builder.types'
 import { isAutoChartReason } from '@/services/recommendation.service'
 import type { BentoPresetId, BentoSpan, DashboardWidget } from '@/domain/dashboard.types'
+import { isDefaultRowCountKpi } from '@/state/dashboard-widgets'
 
 export function DashboardBuilderPage() {
   const workspace = useDashboardWorkspace()
@@ -85,23 +86,34 @@ export function DashboardBuilderPage() {
     workspace.setWidgets(applyBentoPreset(workspace.orderedWidgets, current.layout?.preset ?? 'default'))
   }, [workspace.dashboard?.id, workspace.dashboard?.layout?.mode])
 
-  // Alasan rekomendasi otomatis tidak lagi ditampilkan di kartu grafik;
-  // deskripsi bawaan lama dibersihkan sekali saat dashboard dibuka.
+  // Bersihkan metadata visual lama sekali saat dashboard dibuka. KPI row-count
+  // bawaan bukan visual dashboard; jumlah baris tetap tersedia sebagai metadata dataset.
   useEffect(() => {
     const current = workspace.dashboard
-    if (!current) return
-    const stale = current.widgets.some(
-      (widget) => widget.kind === 'chart' && widget.description !== undefined && isAutoChartReason(widget.description),
-    )
-    if (!stale) return
-    workspace.setWidgets(
-      current.widgets.map((widget) =>
+    const currentDataset = workspace.dataset
+    if (!current || !currentDataset) return
+
+    const removeDefaultRowCount = current.layout?.mode === 'freeform'
+    const widgets = current.widgets
+      .filter((widget) => !(removeDefaultRowCount && isDefaultRowCountKpi(widget)))
+      .map((widget) =>
         widget.kind === 'chart' && widget.description !== undefined && isAutoChartReason(widget.description)
           ? { ...widget, description: undefined }
           : widget,
-      ),
-    )
-  }, [workspace.dashboard?.id])
+      )
+    const changed = widgets.length !== current.widgets.length
+      || widgets.some((widget, index) => widget.description !== current.widgets[index]?.description)
+    if (!changed) return
+
+    const cleanedDashboard = { ...current, widgets }
+    void saveWorkspace({ dataset: currentDataset, dashboard: cleanedDashboard, filterState: workspace.filterState })
+      .then((saved) => store.loadWorkspace(currentDataset, saved, workspace.filterState))
+      .catch(() => {
+        toast.warning('Dashboard lama belum dapat dibersihkan', {
+          description: 'KPI Jumlah Baris akan dihapus saat penyimpanan berikutnya berhasil.',
+        })
+      })
+  }, [workspace.dashboard?.id, workspace.dashboard?.layout?.mode, workspace.dataset?.id])
 
   if (workspace.hydrationStatus === 'loading') {
     return (
