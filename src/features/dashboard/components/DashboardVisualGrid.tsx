@@ -31,7 +31,6 @@ interface DashboardVisualGridProps {
   onBentoWidgetsChange?: (widgets: DashboardWidget[]) => void
   onBentoSpanChange?: (widget: DashboardWidget, span: BentoSpan) => void
   onSave: () => Promise<boolean>
-  onExitFreeform: () => void
   fit?: boolean
   stacked?: boolean
   compact?: boolean
@@ -60,7 +59,6 @@ export function DashboardVisualGrid({
   onBentoWidgetsChange,
   onBentoSpanChange,
   onSave,
-  onExitFreeform,
   fit = false,
   stacked = false,
   compact = false,
@@ -109,7 +107,6 @@ export function DashboardVisualGrid({
         onDelete={onDelete}
         onWidgetsChange={onBentoWidgetsChange}
         onSave={onSave}
-        onExit={onExitFreeform}
       />
     )
   }

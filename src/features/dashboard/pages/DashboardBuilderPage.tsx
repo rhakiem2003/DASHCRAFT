@@ -21,6 +21,7 @@ import { useDashboardStore } from '@/state/dashboard-store'
 import { useMediaQuery } from '@/lib/use-media-query'
 import { applyBentoPreset } from '@/services/bento.service'
 import { applyTilesToWidgets } from '@/features/bento-builder/bento-builder.service'
+import { ensureFreeformPositions } from '@/services/freeform-layout.service'
 import { saveWorkspace } from '@/db/persistence.service'
 import type { BentoLayoutDoc } from '@/domain/bento-builder.types'
 import { isAutoChartReason } from '@/services/recommendation.service'
@@ -160,6 +161,7 @@ export function DashboardBuilderPage() {
       workspace.setWidgets(applyBentoPreset(workspace.orderedWidgets, bentoPreset))
     } else if (mode === 'freeform') {
       workspace.setLayout({ mode: 'freeform' })
+      workspace.setWidgets(ensureFreeformPositions(workspace.orderedWidgets))
       setBentoEditMode(false)
     } else {
       workspace.setLayout({ mode: 'flow' })
@@ -275,7 +277,7 @@ export function DashboardBuilderPage() {
         ))}
 
         <div className="dashboard-fit-content px-4 pb-4 pt-3">
-        {dashboard.widgets.length === 0 ? (
+        {dashboard.widgets.length === 0 && layoutMode !== 'freeform' ? (
           <EmptyState
             icon={LineChart}
             title="Belum ada visual"
@@ -314,7 +316,6 @@ export function DashboardBuilderPage() {
             onBentoWidgetsChange={workspace.setWidgets}
             onBentoSpanChange={handleBentoSpanChange}
             onSave={() => workspace.saveDashboard()}
-            onExitFreeform={() => handleLayoutModeChange('flow')}
             fit={fit}
             stacked={stacked}
             compact={exportState.busy === 'pdf'}

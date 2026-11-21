@@ -26,11 +26,24 @@ describe('freeform-layout.service', () => {
     ])
   })
 
-  it('places a newly added widget below previously positioned widgets', () => {
+  it('places newly added widgets in the first available space near existing widgets', () => {
     const existing = kpi('existing', { x: 80, y: 120, w: 500, h: 300 })
     const [kept, added] = ensureFreeformPositions([existing, chart('new-chart')])
     expect(kept.freeformPos).toEqual({ x: 80, y: 120, w: 500, h: 300 })
-    expect(added.freeformPos).toEqual({ x: 20, y: 440, w: 570, h: 380 })
+    expect(added.freeformPos).toEqual({ x: 600, y: 20, w: 570, h: 380 })
+  })
+
+  it('adds successive KPI and chart widgets without overlapping or moving saved widgets', () => {
+    const existing = chart('existing', { x: 20, y: 20, w: 570, h: 380 })
+    const [kept, addedKpi, addedChart] = ensureFreeformPositions([
+      existing,
+      kpi('new-kpi'),
+      chart('new-chart'),
+    ])
+
+    expect(kept.freeformPos).toEqual(existing.freeformPos)
+    expect(addedKpi.freeformPos).toEqual({ x: 620, y: 20, w: 360, h: 140 })
+    expect(addedChart.freeformPos).toEqual({ x: 20, y: 420, w: 570, h: 380 })
   })
 
   it('preserves every existing user placement', () => {

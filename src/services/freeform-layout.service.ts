@@ -11,32 +11,46 @@ function defaultSize(widget: DashboardWidget): Pick<FreeformPos, 'w' | 'h'> {
     : { w: 570, h: 380 }
 }
 
-/** Assign positions only to new widgets, preserving every saved user placement. */
+function overlaps(a: FreeformPos, b: FreeformPos): boolean {
+  return a.x < b.x + b.w + WIDGET_GAP && a.x + a.w + WIDGET_GAP > b.x
+    && a.y < b.y + b.h + WIDGET_GAP && a.y + a.h + WIDGET_GAP > b.y
+}
+
+/**
+ * Place new widgets in the first available grid cell, preserving every existing
+ * placement. New widgets therefore appear near the current canvas instead of
+ * being appended far below the last widget where users may not notice them.
+ */
 export function ensureFreeformPositions(widgets: DashboardWidget[]): DashboardWidget[] {
-  const positioned = widgets.filter((widget) => widget.freeformPos)
-  let cursorY = positioned.length > 0
-    ? Math.max(...positioned.map((widget) => {
-        const pos = widget.freeformPos!
-        return pos.y + pos.h
-      })) + WIDGET_GAP
-    : CANVAS_GUTTER
-  let cursorX = CANVAS_GUTTER
-  let rowHeight = 0
+  const occupied = widgets
+    .filter((widget): widget is DashboardWidget & { freeformPos: FreeformPos } => Boolean(widget.freeformPos))
+    .map((widget) => widget.freeformPos)
 
   return widgets.map((widget) => {
     if (widget.freeformPos) return widget
 
     const { w, h } = defaultSize(widget)
-    if (cursorX + w > FREEFORM_CANVAS_WIDTH - CANVAS_GUTTER) {
-      cursorX = CANVAS_GUTTER
-      cursorY += rowHeight + WIDGET_GAP
-      rowHeight = 0
+    const maxY = Math.max(CANVAS_GUTTER, ...occupied.map((pos) => pos.y + pos.h)) + h + FREEFORM_GRID_SIZE
+    let freeformPos: FreeformPos | undefined
+
+    for (let y = CANVAS_GUTTER; y <= maxY && !freeformPos; y += FREEFORM_GRID_SIZE) {
+      for (
+        let x = CANVAS_GUTTER;
+        x + w <= FREEFORM_CANVAS_WIDTH - CANVAS_GUTTER;
+        x += FREEFORM_GRID_SIZE
+      ) {
+        const candidate = { x, y, w, h }
+        if (!occupied.some((position) => overlaps(candidate, position))) {
+          freeformPos = candidate
+          break
+        }
+      }
     }
 
-    const freeformPos: FreeformPos = { x: cursorX, y: cursorY, w, h }
-    cursorX += w + WIDGET_GAP
-    rowHeight = Math.max(rowHeight, h)
-    return { ...widget, freeformPos }
+    // A widget is always placeable below the existing content within maxY.
+    const position = freeformPos ?? { x: CANVAS_GUTTER, y: maxY, w, h }
+    occupied.push(position)
+    return { ...widget, freeformPos: position }
   })
 }
 
