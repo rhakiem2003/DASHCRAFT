@@ -151,6 +151,27 @@ describe('AI advisor request reliability', () => {
     }
   })
 
+  it('retries one short-lived 429 rate-limit response', async () => {
+    const dataset = await miniDataset()
+    const dashboard = dashboardFor(dataset)
+    const originalFetch = globalThis.fetch
+    let calls = 0
+
+    globalThis.fetch = (async () => {
+      calls += 1
+      return calls === 1
+        ? new Response(JSON.stringify({ error: { message: 'rate_limit_exceeded: requests per minute' } }), { status: 429 })
+        : successResponse()
+    }) as typeof fetch
+
+    try {
+      await expect(requestAiDashboardAdvice(dataset, dashboard, 'test-key')).resolves.toContain('Surabaya')
+      expect(calls).toBe(2)
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
   it('does not retry a 429 quota error and shows an actionable message', async () => {
     const dataset = await miniDataset()
     const dashboard = dashboardFor(dataset)
@@ -219,7 +240,8 @@ describe('Gemini error classification', () => {
   it('retries only server-side transient statuses, not quota or credential failures', () => {
     expect(isRetryableGeminiStatus(503)).toBe(true)
     expect(isRetryableGeminiStatus(502)).toBe(true)
-    expect(isRetryableGeminiStatus(429)).toBe(false)
+    expect(isRetryableGeminiStatus(429, 'rate_limit_exceeded: requests per minute')).toBe(true)
+    expect(isRetryableGeminiStatus(429, 'quota_exceeded: daily quota')).toBe(false)
     expect(isRetryableGeminiStatus(403)).toBe(false)
   })
 
