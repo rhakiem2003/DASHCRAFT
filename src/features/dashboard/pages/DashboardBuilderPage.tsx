@@ -164,7 +164,7 @@ export function DashboardBuilderPage() {
   const customThemeStyle = theme === 'custom' ? makeDashboardThemeStyle(themeColors) : undefined
   const canvasBackgroundStyle = makeCanvasBackgroundStyle(dashboard.background)
   const canvasTone = canvasBackgroundTone(dashboard.background)
-  const layoutMode = dashboard.layout?.mode ?? 'flow'
+  const layoutMode = dashboard.layout?.mode ?? 'freeform'
   const bentoPreset: BentoPresetId = dashboard.layout?.preset ?? 'default'
   const dateFilters = workspace.filters.filter((filter) => filter.kind === 'dateRange')
   const timelineActive = dateFilters.some((filter) => {

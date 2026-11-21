@@ -163,9 +163,48 @@
 .app-topbar:hover,
 .app-topbar:focus-within { transform: translateY(0); }
 
+/* Dashboard toolbar follows the same edge-reveal interaction as the main navbar. */
+.dashboard-header-reveal {
+  position: sticky;
+  z-index: 45;
+  top: 0;
+  height: 12px;
+  margin-bottom: 0;
+  pointer-events: none;
+  transition: margin-bottom 180ms ease;
+}
+
+.dashboard-header-toolbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  transform: translateY(calc(-100% + 12px));
+  transition: transform 180ms ease;
+  pointer-events: auto;
+  background: var(--background);
+}
+
+.dashboard-header-reveal:hover,
+.dashboard-header-reveal:focus-within {
+  margin-bottom: 36px;
+}
+
+.dashboard-header-reveal:hover .dashboard-header-toolbar,
+.dashboard-header-reveal:focus-within .dashboard-header-toolbar {
+  transform: translateY(0);
+}
+
 @media (hover: none) {
   .app-topbar-reveal { position: sticky; height: auto; pointer-events: auto; }
   .app-topbar { position: relative; transform: none; }
+  .dashboard-header-reveal { position: relative; height: auto; margin-bottom: 0; pointer-events: auto; }
+  .dashboard-header-toolbar { position: relative; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-header-reveal,
+  .dashboard-header-toolbar { transition: none; }
 }
 
 .dashboard-workspace[data-theme="emerald"] {

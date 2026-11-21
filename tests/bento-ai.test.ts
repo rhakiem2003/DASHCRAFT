@@ -179,7 +179,7 @@ describe('buildDashboardFromPlan', () => {
     valueFieldId: 'col_1', aggregation: 'sum', dateGroup: 'month', sort: 'descending', limit: 10,
   }
 
-  it('membangun dashboard bento lengkap dari rencana AI yang valid', async () => {
+  it('membangun dashboard AI default freeform dan mempertahankan rekomendasi ukuran', async () => {
     const dataset = await baseDataset()
     const { dashboard, skipped } = buildDashboardFromPlan({
       name: 'Dashboard Keuangan',
@@ -189,7 +189,7 @@ describe('buildDashboardFromPlan', () => {
     }, dataset)
     expect(skipped).toBe(0)
     expect(dashboard.name).toBe('Dashboard Keuangan')
-    expect(dashboard.layout).toEqual({ mode: 'bento', preset: 'besar-kiri' })
+    expect(dashboard.layout).toEqual({ mode: 'freeform' })
     expect(dashboard.widgets).toHaveLength(2)
     expect(dashboard.widgets[0]!.span).toEqual({ w: 3, h: 1 })
     expect(dashboard.widgets[1]!.span).toEqual({ w: 8, h: 3 })
@@ -250,10 +250,10 @@ describe('buildDashboardFromPlan', () => {
     expect(dashboard.background).toBeUndefined()
   })
 
-  it('mengisi span default bila AI tidak memberi preset', async () => {
+  it('mengisi ukuran widget default bila AI tidak memberi preset', async () => {
     const dataset = await baseDataset()
     const { dashboard } = buildDashboardFromPlan({ widgets: [goodKpi, goodChart] }, dataset)
-    expect(dashboard.layout).toEqual({ mode: 'bento', preset: 'default' })
+    expect(dashboard.layout).toEqual({ mode: 'freeform' })
     expect(dashboard.widgets[0]!.span).toEqual({ w: 3, h: 1 })
     expect(dashboard.widgets[1]!.span).toEqual({ w: 6, h: 3 })
   })

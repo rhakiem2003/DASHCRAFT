@@ -124,10 +124,9 @@ export function DashboardHeader({
         </p>
       </div>
 
-      <div
-        className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border/60 px-4 py-2"
-        data-export-exclude
-      >
+      <div className="dashboard-header-reveal" data-export-exclude>
+        <div className="dashboard-header-toolbar">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border/60 px-4 py-2">
         <Button variant="ghost" size="sm" asChild className="-ml-2 max-sm:px-2" aria-label="Data & preview">
           <Link to={`/data-preview/${datasetId}`}>
             <ArrowLeft className="size-4" />
@@ -338,6 +337,8 @@ export function DashboardHeader({
               <ArrowRight className="size-4" />
             </Link>
           </Button>
+        </div>
+          </div>
         </div>
       </div>
     </>

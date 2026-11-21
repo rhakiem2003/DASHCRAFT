@@ -329,7 +329,7 @@ export function buildDashboardFromPlan(plan: Record<string, unknown>, dataset: D
     updatedAt: now,
     widgets,
     filters: deriveFilterConfigs(columns),
-    layout: { mode: 'bento', preset },
+    layout: { mode: 'freeform' },
   }
   const background = sanitizeBackground(plan.background)
   if (background) dashboard.background = background
