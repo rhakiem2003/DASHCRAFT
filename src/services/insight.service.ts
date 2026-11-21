@@ -6,10 +6,16 @@ function formatNumber(value: number): string {
 }
 
 function numericSummary(dataset: Dataset, column: DatasetColumn): string | undefined {
-  const values = dataset.rows.map((row) => toNumber(row[column.id])).filter((value): value is number => value !== null)
-  if (!values.length) return undefined
-  const total = values.reduce((sum, value) => sum + value, 0)
-  return `${column.displayName}: total ${formatNumber(total)}, rata-rata ${formatNumber(total / values.length)} dari ${formatNumber(values.length)} nilai.`
+  let count = 0
+  let total = 0
+  for (const row of dataset.rows) {
+    const value = toNumber(row[column.id])
+    if (value === null) continue
+    count += 1
+    total += value
+  }
+  if (count === 0) return undefined
+  return `${column.displayName}: total ${formatNumber(total)}, rata-rata ${formatNumber(total / count)} dari ${formatNumber(count)} nilai.`
 }
 
 function categorySummary(dataset: Dataset, column: DatasetColumn, measure?: DatasetColumn): string | undefined {
@@ -47,8 +53,17 @@ export function buildAutoInsights(dataset: Dataset): string[] {
 
   const dateColumn = dataset.columns.find((column) => column.type === 'date')
   if (dateColumn) {
-    const dates = dataset.rows.map((row) => toDate(row[dateColumn.id])).filter((value): value is Date => value !== null).sort((a, b) => a.getTime() - b.getTime())
-    if (dates.length) insights.push(`Rentang ${dateColumn.displayName}: ${dates[0]!.toLocaleDateString('id-ID')} hingga ${dates[dates.length - 1]!.toLocaleDateString('id-ID')}; grafik garis bulanan cocok untuk meninjau tren.`)
+    let dateMin: Date | null = null
+    let dateMax: Date | null = null
+    for (const row of dataset.rows) {
+      const date = toDate(row[dateColumn.id])
+      if (!date) continue
+      if (!dateMin || date < dateMin) dateMin = date
+      if (!dateMax || date > dateMax) dateMax = date
+    }
+    if (dateMin && dateMax) {
+      insights.push(`Rentang ${dateColumn.displayName}: ${dateMin.toLocaleDateString('id-ID')} hingga ${dateMax.toLocaleDateString('id-ID')}; grafik garis bulanan cocok untuk meninjau tren.`)
+    }
   }
 
   return insights.slice(0, 5)
