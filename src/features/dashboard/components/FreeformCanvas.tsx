@@ -305,26 +305,29 @@ export function FreeformCanvas({
                 )
                 pushHistory(updated)
               }}
-              className="group absolute transition-shadow hover:shadow-md"
+              className={isEditing ? 'group absolute transition-shadow hover:shadow-md' : 'absolute'}
             >
               <div
                 data-freeform-widget-id={widget.id}
-                className="size-full overflow-hidden rounded-xl border bg-card shadow-sm flex flex-col"
+                className={`size-full overflow-hidden flex flex-col ${isEditing ? 'rounded-xl border bg-card shadow-sm' : 'rounded-xl'}`}
                 onClick={() => {
+                  if (!isEditing) return
                   bringToFront(widget.id)
                   onSelect(widget.id)
                 }}
               >
-                {/* Dedicated Drag Handle Bar */}
-                <div className={`freeform-drag-handle flex items-center justify-between bg-muted/40 px-3 py-1.5 border-b border-border/40 select-none ${isEditing ? 'cursor-grab active:cursor-grabbing' : 'cursor-default'}`}>
-                  <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground truncate">
-                    <Move className="size-3.5 text-muted-foreground/60 shrink-0" />
-                    <span className="truncate">{widget.title}</span>
+                {/* Drag handles are only part of the explicit edit mode. */}
+                {isEditing ? (
+                  <div className="freeform-drag-handle flex items-center justify-between bg-muted/40 px-3 py-1.5 border-b border-border/40 select-none cursor-grab active:cursor-grabbing">
+                    <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground truncate">
+                      <Move className="size-3.5 text-muted-foreground/60 shrink-0" />
+                      <span className="truncate">{widget.title}</span>
+                    </div>
+                    <span className="text-[10px] text-muted-foreground/50 uppercase tracking-wider">
+                      {widget.kind}
+                    </span>
                   </div>
-                  <span className="text-[10px] text-muted-foreground/50 uppercase tracking-wider">
-                    {widget.kind}
-                  </span>
-                </div>
+                ) : null}
 
                 <div className="flex-1 overflow-auto">
                   {widget.kind === 'kpi' ? (
@@ -334,6 +337,7 @@ export function FreeformCanvas({
                       totalRowCount={totalRowCount}
                       columns={columns}
                       selected={isSelected}
+                      isEditing={isEditing}
                       onSelect={() => onSelect(widget.id)}
                       onEdit={() => onEdit(widget.id)}
                       onCode={() => onCode(widget.id)}
@@ -352,6 +356,7 @@ export function FreeformCanvas({
                       filterState={filterState}
                       onFilterSelect={onFilterSelect}
                       selected={isSelected}
+                      isEditing={isEditing}
                       onEdit={() => onEdit(widget.id)}
                       onCode={() => onCode(widget.id)}
                       onResize={(size) => onResize(widget, size)}

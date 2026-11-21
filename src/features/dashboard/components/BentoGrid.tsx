@@ -249,6 +249,7 @@ export function BentoGrid({
                 totalRowCount={totalRowCount}
                 columns={columns}
                 selected={selectedWidgetId === widget.id}
+                isEditing={editMode}
                 onSelect={() => onSelect(widget.id)}
                 onEdit={() => onEdit(widget.id)}
                 onCode={() => onCode(widget.id)}
@@ -267,6 +268,7 @@ export function BentoGrid({
                 filterState={filterState}
                 onFilterSelect={onFilterSelect}
                 selected={selectedWidgetId === widget.id}
+                isEditing={editMode}
                 onEdit={() => onEdit(widget.id)}
                 onCode={() => onCode(widget.id)}
                 onResize={(size) => onResize(widget, size)}

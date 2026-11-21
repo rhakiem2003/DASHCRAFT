@@ -60,6 +60,8 @@ interface DashboardHeaderProps {
   onLayoutModeChange: (mode: 'flow' | 'bento' | 'freeform') => void
   freeformEditMode: boolean
   onFreeformEditModeChange: (editing: boolean) => void
+  flowEditMode: boolean
+  onFlowEditModeChange: (editing: boolean) => void
   bentoPreset: BentoPresetId
   onPresetChange: (preset: BentoPresetId) => void
   onBentoReset: () => void
@@ -96,6 +98,8 @@ export function DashboardHeader({
   onLayoutModeChange,
   freeformEditMode,
   onFreeformEditModeChange,
+  flowEditMode,
+  onFlowEditModeChange,
   bentoPreset,
   onPresetChange,
   onBentoReset,
@@ -215,6 +219,21 @@ export function DashboardHeader({
           >
             <PencilRuler className="size-3.5" />
             Edit
+          </Button>
+        ) : null}
+
+        {layoutMode === 'flow' ? (
+          <Button
+            variant={flowEditMode ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => onFlowEditModeChange(!flowEditMode)}
+            className="h-8 gap-1.5 px-2.5"
+            aria-pressed={flowEditMode}
+            aria-label={flowEditMode ? 'Selesai edit visual' : 'Edit visual'}
+            title={flowEditMode ? 'Sembunyikan kontrol edit visual' : 'Tampilkan kontrol edit visual'}
+          >
+            {flowEditMode ? <Check className="size-3.5" /> : <PencilRuler className="size-3.5" />}
+            {flowEditMode ? 'Selesai' : 'Edit'}
           </Button>
         ) : null}
 

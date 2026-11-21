@@ -45,6 +45,7 @@ export function DashboardBuilderPage() {
   const [timelineOpen, setTimelineOpen] = useState(false)
   const [codeWidgetId, setCodeWidgetId] = useState<string | null>(null)
   const [bentoEditMode, setBentoEditMode] = useState(false)
+  const [flowEditMode, setFlowEditMode] = useState(false)
   const [freeformEditState, setFreeformEditState] = useState({ dashboardId, editing: false })
   const freeformEditMode = freeformEditState.dashboardId === dashboardId && freeformEditState.editing
   const setFreeformEditMode = useCallback((editing: boolean) => {
@@ -173,6 +174,7 @@ export function DashboardBuilderPage() {
   })
 
   function handleLayoutModeChange(mode: 'flow' | 'bento' | 'freeform') {
+    setFlowEditMode(false)
     if (mode === 'bento') {
       setFreeformEditMode(false)
       workspace.setLayout({ mode: 'bento', preset: bentoPreset })
@@ -280,6 +282,8 @@ export function DashboardBuilderPage() {
           onLayoutModeChange={handleLayoutModeChange}
           freeformEditMode={freeformEditMode}
           onFreeformEditModeChange={setFreeformEditMode}
+          flowEditMode={flowEditMode}
+          onFlowEditModeChange={setFlowEditMode}
           bentoPreset={bentoPreset}
           onPresetChange={handleBentoPresetChange}
           onBentoReset={handleBentoReset}
@@ -336,6 +340,7 @@ export function DashboardBuilderPage() {
             freeformEditMode={freeformEditMode}
             onFreeformEditModeChange={setFreeformEditMode}
             bentoEditMode={bentoEditMode}
+            cardEditMode={flowEditMode}
             bentoPreset={bentoPreset}
             onBentoWidgetsChange={workspace.setWidgets}
             onBentoSpanChange={handleBentoSpanChange}

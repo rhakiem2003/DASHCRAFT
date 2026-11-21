@@ -165,66 +165,31 @@
 .app-topbar:hover,
 .app-topbar:focus-within { transform: translateY(0); }
 
-/* Dashboard toolbar: fixed directly below the global navbar. The 12px
-   reveal strip is the only hit target while hidden, so the toolbar cannot
-   keep reopening just because its translated panel overlaps the page. */
+/* Dashboard actions stay in normal document flow below the main navbar. */
 .dashboard-header-reveal {
-  position: fixed;
-  z-index: 49;
-  top: 64px;
-  left: max(56px, calc((100vw - 1440px) / 2 + 56px));
-  right: max(56px, calc((100vw - 1440px) / 2 + 56px));
-  height: 12px;
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: auto;
   margin: 0;
-  pointer-events: none;
-}
-
-.dashboard-header-reveal::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  height: 12px;
   pointer-events: auto;
 }
 
 .dashboard-header-toolbar {
-  position: absolute;
-  top: 0;
-  left: 0;
+  position: relative;
+  top: auto;
+  left: auto;
   width: 100%;
-  transform: translateY(calc(-100% + 12px));
-  transition: transform 180ms ease;
-  pointer-events: none;
-  background: var(--background);
-  box-shadow: 0 6px 18px rgb(15 23 42 / 8%);
-}
-
-.dashboard-header-reveal:hover .dashboard-header-toolbar,
-.dashboard-header-reveal:has(:focus-visible) .dashboard-header-toolbar {
-  transform: translateY(0);
+  transform: none;
+  transition: none;
   pointer-events: auto;
-}
-
-@media (max-width: 639px) {
-  .dashboard-header-reveal { left: 12px; right: 12px; }
+  background: var(--background);
+  box-shadow: none;
 }
 
 @media (hover: none) {
   .app-topbar-reveal { position: sticky; height: auto; pointer-events: auto; }
   .app-topbar { position: relative; transform: none; }
-  .dashboard-header-reveal {
-    position: relative;
-    inset: auto;
-    width: auto;
-    height: auto;
-    margin: 0;
-    pointer-events: auto;
-  }
-  .dashboard-header-toolbar {
-    position: relative;
-    transform: none;
-    pointer-events: auto;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {

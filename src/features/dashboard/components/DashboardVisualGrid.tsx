@@ -29,6 +29,7 @@ interface DashboardVisualGridProps {
   freeformEditMode?: boolean
   onFreeformEditModeChange?: (editing: boolean) => void
   bentoEditMode?: boolean
+  cardEditMode?: boolean
   bentoPreset?: BentoPresetId
   onBentoWidgetsChange?: (widgets: DashboardWidget[]) => void
   onBentoSpanChange?: (widget: DashboardWidget, span: BentoSpan) => void
@@ -59,6 +60,7 @@ export function DashboardVisualGrid({
   freeformEditMode = false,
   onFreeformEditModeChange = () => {},
   bentoEditMode = false,
+  cardEditMode = false,
   bentoPreset = 'default',
   onBentoWidgetsChange,
   onBentoSpanChange,
@@ -157,6 +159,7 @@ export function DashboardVisualGrid({
               totalRowCount={totalRowCount}
               columns={columns}
               selected={selectedWidgetId === widget.id}
+              isEditing={cardEditMode}
               onSelect={() => onSelect(widget.id)}
               onEdit={() => onEdit(widget.id)}
               onCode={() => onCode(widget.id)}
@@ -196,6 +199,7 @@ export function DashboardVisualGrid({
               filterState={filterState}
               onFilterSelect={onFilterSelect}
               selected={selectedWidgetId === widget.id}
+              isEditing={cardEditMode}
               onEdit={() => onEdit(widget.id)}
               onCode={() => onCode(widget.id)}
               onResize={(size) => onResize(widget, size)}
