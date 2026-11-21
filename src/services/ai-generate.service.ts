@@ -184,12 +184,12 @@ async function streamPlanTextWithRetry(
     try {
       return await streamPlanText(apiKey, body, signal, onProgress, onActivity)
     } catch (cause) {
-      const transientHttp = cause instanceof GeminiHttpError && isRetryableGeminiStatus(cause.status)
+      const transientHttp = cause instanceof GeminiHttpError && isRetryableGeminiStatus(cause.status, cause.message)
       const transientNetwork = cause instanceof TypeError
       if ((!transientHttp && !transientNetwork) || attempt >= MAX_TRANSIENT_RETRIES || signal.aborted) {
         throw cause
       }
-      await waitForRetry(650 * (attempt + 1), signal)
+      await waitForRetry(cause instanceof GeminiHttpError && cause.status === 429 ? 1200 * (attempt + 1) : 650 * (attempt + 1), signal)
     }
   }
   throw new Error('Gemini gagal menyelesaikan rancangan setelah percobaan ulang.')
