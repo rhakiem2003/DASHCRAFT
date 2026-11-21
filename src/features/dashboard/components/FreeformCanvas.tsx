@@ -52,7 +52,8 @@ export function FreeformCanvas({
   const [zIndexMap, setZIndexMap] = useState<Record<string, number>>({})
   const [highestZ, setHighestZ] = useState<number>(10)
   const [showGrid, setShowGrid] = useState(true)
-  const [isEditing, setIsEditing] = useState(false)
+  const [isEditing, setIsEditing] = useState(true)
+  const previousWidgetIds = useRef(new Set(widgets.map((widget) => widget.id)))
   const [snapToGrid, setSnapToGrid] = useState(true)
   const [alignmentGuides, setAlignmentGuides] = useState<{ vertical: number | null; horizontal: number | null }>({ vertical: null, horizontal: null })
 
@@ -75,6 +76,22 @@ export function FreeformCanvas({
 
   const scale = containerWidth / FREEFORM_CANVAS_WIDTH
   const positionedWidgets = useMemo(() => ensureFreeformPositions(widgets), [widgets])
+
+  // Adding from the sidebar should reveal the new widget immediately, even
+  // when the layout is taller than the current viewport.
+  useEffect(() => {
+    const addedWidget = positionedWidgets.find((widget) => !previousWidgetIds.current.has(widget.id))
+    if (addedWidget) {
+      setIsEditing(true)
+      requestAnimationFrame(() => {
+        const nodes = containerRef.current?.querySelectorAll<HTMLElement>('[data-freeform-widget-id]')
+        const target = Array.from(nodes ?? []).find((node) => node.dataset.freeformWidgetId === addedWidget.id)
+        target?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'nearest' })
+      })
+    }
+    previousWidgetIds.current = new Set(widgets.map((widget) => widget.id))
+  }, [widgets, positionedWidgets])
+
   // Legacy dashboards may not have persisted `visible`; only explicit false hides a widget.
   const activeWidgets = positionedWidgets.filter((widget) => widget.visible !== false)
 
@@ -155,7 +172,7 @@ export function FreeformCanvas({
   }
 
   return (
-    <div className="relative flex flex-col gap-3">
+    <div className="freeform-workspace relative flex flex-col gap-3">
       {/* Freeform Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-card/60 px-4 py-2 backdrop-blur-sm" data-export-exclude>
         <div className="min-w-0 text-xs text-muted-foreground">
@@ -295,6 +312,7 @@ export function FreeformCanvas({
               className="group absolute transition-shadow hover:shadow-md"
             >
               <div
+                data-freeform-widget-id={widget.id}
                 className="size-full overflow-hidden rounded-xl border bg-card shadow-sm flex flex-col"
                 onClick={() => {
                   bringToFront(widget.id)

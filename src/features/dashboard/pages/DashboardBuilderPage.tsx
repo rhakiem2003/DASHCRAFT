@@ -210,7 +210,7 @@ export function DashboardBuilderPage() {
 
   return (
     <PageContainer wide>
-      <div ref={exportRef} className="dashboard-workspace" data-theme={theme} data-canvas-tone={canvasTone === 'light' ? undefined : canvasTone} style={customThemeStyle}>
+      <div ref={exportRef} className="dashboard-workspace" data-theme={theme} data-layout-mode={layoutMode} data-canvas-tone={canvasTone === 'light' ? undefined : canvasTone} style={customThemeStyle}>
         <DashboardWorkspaceSidebar
           dataset={dataset}
           dashboardName={dashboard.name}
