@@ -22,7 +22,6 @@ function asString(value: unknown): string | undefined {
   return typeof value === 'string' ? value : undefined
 }
 
-// JSON-LD allows a single object wherever a list is expected.
 function asObjectList(value: unknown): JsonObject[] {
   if (Array.isArray(value)) return value.filter(isObject)
   return isObject(value) ? [value] : []
@@ -104,4 +103,20 @@ export function selectBestDistribution(
   distributions: CroissantDistribution[],
 ): CroissantDistribution | null {
   return distributions.find(isSpreadsheet) ?? distributions[0] ?? null
+}
+
+export function resolveDistributionUrl(distribution: CroissantDistribution, baseUrl?: string): string {
+  const url = distribution.contentUrl
+  if (!url) return ''
+  if (url.startsWith('http://') || url.startsWith('https://') || url.startsWith('blob:') || url.startsWith('data:')) {
+    return url
+  }
+  if (baseUrl) {
+    try {
+      return new URL(url, baseUrl).toString()
+    } catch {
+      return url
+    }
+  }
+  return url
 }
