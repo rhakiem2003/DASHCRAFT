@@ -17,12 +17,12 @@ function chart(id: string, freeformPos?: FreeformPos): DashboardWidget {
 }
 
 describe('freeform-layout.service', () => {
-  it('arranges initial KPI and chart widgets without overlap', () => {
+  it('uses the three-column dashboard default with independently stacked cards', () => {
     const positioned = ensureFreeformPositions([kpi('kpi-1'), chart('chart-1'), chart('chart-2')])
     expect(positioned.map((widget) => widget.freeformPos)).toEqual([
-      { x: 20, y: 20, w: 360, h: 140 },
-      { x: 400, y: 20, w: 570, h: 380 },
-      { x: 20, y: 420, w: 570, h: 380 },
+      { x: 400, y: 20, w: 460, h: 140 },
+      { x: 20, y: 20, w: 360, h: 280 },
+      { x: 880, y: 20, w: 300, h: 280 },
     ])
   })
 
@@ -30,7 +30,7 @@ describe('freeform-layout.service', () => {
     const existing = kpi('existing', { x: 80, y: 120, w: 500, h: 300 })
     const [kept, added] = ensureFreeformPositions([existing, chart('new-chart')])
     expect(kept.freeformPos).toEqual({ x: 80, y: 120, w: 500, h: 300 })
-    expect(added.freeformPos).toEqual({ x: 600, y: 20, w: 570, h: 380 })
+    expect(added.freeformPos).toEqual({ x: 880, y: 20, w: 300, h: 280 })
   })
 
   it('adds successive KPI and chart widgets without overlapping or moving saved widgets', () => {
@@ -42,8 +42,8 @@ describe('freeform-layout.service', () => {
     ])
 
     expect(kept.freeformPos).toEqual(existing.freeformPos)
-    expect(addedKpi.freeformPos).toEqual({ x: 620, y: 20, w: 360, h: 140 })
-    expect(addedChart.freeformPos).toEqual({ x: 20, y: 420, w: 570, h: 380 })
+    expect(addedKpi.freeformPos).toEqual({ x: 880, y: 320, w: 300, h: 140 })
+    expect(addedChart.freeformPos).toEqual({ x: 880, y: 20, w: 300, h: 280 })
   })
 
   it('preserves every existing user placement', () => {

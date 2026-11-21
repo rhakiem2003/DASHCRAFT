@@ -5,10 +5,32 @@ export const FREEFORM_GRID_SIZE = 20
 const CANVAS_GUTTER = 20
 const WIDGET_GAP = 20
 
-function defaultSize(widget: DashboardWidget): Pick<FreeformPos, 'w' | 'h'> {
-  return widget.kind === 'kpi'
-    ? { w: 360, h: 140 }
-    : { w: 570, h: 380 }
+/**
+ * Default dashboard mosaic inspired by the reference dashboard:
+ * three unequal columns with independently stacked cards.
+ * Existing saved positions always win; the mosaic is only used for new widgets.
+ */
+const DEFAULT_COLUMNS = [
+  { x: 20, w: 360 },
+  { x: 400, w: 460 },
+  { x: 880, w: 300 },
+] as const
+
+function defaultSize(widget: DashboardWidget, column: typeof DEFAULT_COLUMNS[number]): Pick<FreeformPos, 'w' | 'h'> {
+  if (widget.kind === 'kpi') return { w: column.w, h: 140 }
+
+  const chartHeights = {
+    small: 240,
+    medium: 280,
+    large: 340,
+    wide: 320,
+    tall: 400,
+  } as const
+
+  return {
+    w: column.w,
+    h: chartHeights[widget.layoutSize ?? 'medium'],
+  }
 }
 
 function overlaps(a: FreeformPos, b: FreeformPos): boolean {
@@ -16,42 +38,60 @@ function overlaps(a: FreeformPos, b: FreeformPos): boolean {
     && a.y < b.y + b.h + WIDGET_GAP && a.y + a.h + WIDGET_GAP > b.y
 }
 
+function columnBottom(column: typeof DEFAULT_COLUMNS[number], occupied: FreeformPos[]): number {
+  return occupied.reduce((bottom, position) => {
+    const overlapsColumn = position.x < column.x + column.w && position.x + position.w > column.x
+    return overlapsColumn ? Math.max(bottom, position.y + position.h + WIDGET_GAP) : bottom
+  }, CANVAS_GUTTER)
+}
+
 /**
- * Place new widgets in the first available grid cell, preserving every existing
- * placement. New widgets therefore appear near the current canvas instead of
- * being appended far below the last widget where users may not notice them.
+ * Alternate chart and KPI cards when placing a new dashboard. This gives the
+ * first row the mixed visual rhythm of the reference (chart / KPI / chart)
+ * while keeping the original widget order intact for editing and persistence.
+ */
+function getPlacementOrder(widgets: DashboardWidget[]): DashboardWidget[] {
+  const charts = widgets.filter((widget) => widget.kind === 'chart' && !widget.freeformPos)
+  const kpis = widgets.filter((widget) => widget.kind === 'kpi' && !widget.freeformPos)
+  const order: DashboardWidget[] = []
+  const length = Math.max(charts.length, kpis.length)
+
+  for (let index = 0; index < length; index += 1) {
+    if (charts[index]) order.push(charts[index]!)
+    if (kpis[index]) order.push(kpis[index]!)
+  }
+  return order
+}
+
+/**
+ * Place new widgets into the shortest of three independent columns. This
+ * creates a staggered business dashboard while preserving saved positions.
  */
 export function ensureFreeformPositions(widgets: DashboardWidget[]): DashboardWidget[] {
   const occupied = widgets
     .filter((widget): widget is DashboardWidget & { freeformPos: FreeformPos } => Boolean(widget.freeformPos))
     .map((widget) => widget.freeformPos)
+  const assigned = new Map<string, FreeformPos>()
 
-  return widgets.map((widget) => {
-    if (widget.freeformPos) return widget
+  for (const widget of getPlacementOrder(widgets)) {
+    const column = DEFAULT_COLUMNS
+      .map((candidate, index) => ({ candidate, index, bottom: columnBottom(candidate, occupied) }))
+      .sort((a, b) => a.bottom - b.bottom || a.index - b.index)[0]!.candidate
+    const size = defaultSize(widget, column)
+    let position: FreeformPos = { x: column.x, y: columnBottom(column, occupied), ...size }
 
-    const { w, h } = defaultSize(widget)
-    const maxY = Math.max(CANVAS_GUTTER, ...occupied.map((pos) => pos.y + pos.h)) + h + FREEFORM_GRID_SIZE
-    let freeformPos: FreeformPos | undefined
-
-    for (let y = CANVAS_GUTTER; y <= maxY && !freeformPos; y += FREEFORM_GRID_SIZE) {
-      for (
-        let x = CANVAS_GUTTER;
-        x + w <= FREEFORM_CANVAS_WIDTH - CANVAS_GUTTER;
-        x += FREEFORM_GRID_SIZE
-      ) {
-        const candidate = { x, y, w, h }
-        if (!occupied.some((position) => overlaps(candidate, position))) {
-          freeformPos = candidate
-          break
-        }
-      }
+    // Guard against unusual saved placements that leave no room in the target column.
+    while (occupied.some((existing) => overlaps(position, existing))) {
+      position = { ...position, y: position.y + FREEFORM_GRID_SIZE }
     }
 
-    // A widget is always placeable below the existing content within maxY.
-    const position = freeformPos ?? { x: CANVAS_GUTTER, y: maxY, w, h }
     occupied.push(position)
-    return { ...widget, freeformPos: position }
-  })
+    assigned.set(widget.id, position)
+  }
+
+  return widgets.map((widget) => widget.freeformPos
+    ? widget
+    : { ...widget, freeformPos: assigned.get(widget.id) })
 }
 
 export function getFreeformCanvasHeight(widgets: DashboardWidget[], minHeight = 800): number {

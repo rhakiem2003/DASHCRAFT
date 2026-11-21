@@ -109,37 +109,39 @@
 }
 
 .dashboard-workspace {
-  --background: #f1f5ff;
+  --background: #f5f6f8;
   --foreground: #0f172a;
   --card: #ffffff;
   --card-foreground: #0f172a;
-  --primary: #0b1f4d;
+  --primary: #0f172a;
   --primary-foreground: #ffffff;
-  --secondary: #eef2ff;
-  --secondary-foreground: #1e3a8a;
-  --muted: #eef2ff;
-  --muted-foreground: #596b89;
-  --border: #dbe4ff;
-  --input: #dbe4ff;
-  --brand: #1d4ed8;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #334155;
+  --muted: #f1f5f9;
+  --muted-foreground: #64748b;
+  --border: #e5e7eb;
+  --input: #e5e7eb;
+  --brand: #2563eb;
   --brand-soft: #eff6ff;
-  --ring: #1d4ed8;
-  --dashboard-chart-1: #1d4ed8;
-  --dashboard-chart-2: #60a5fa;
-  --dashboard-chart-3: #f97316;
-  --dashboard-chart-4: #7c3aed;
-  --dashboard-chart-5: #0e7490;
-  --dashboard-chart-6: #dc2626;
-  --dashboard-chart-7: #0891b2;
-  --dashboard-chart-8: #65a30d;
-  --dashboard-chart-9: #c026d3;
+  --ring: #2563eb;
+  --dashboard-chart-1: #2563eb;
+  --dashboard-chart-2: #0ea5e9;
+  --dashboard-chart-3: #10b981;
+  --dashboard-chart-4: #f59e0b;
+  --dashboard-chart-5: #8b5cf6;
+  --dashboard-chart-6: #64748b;
+  --dashboard-chart-7: #14b8a6;
+  --dashboard-chart-8: #f97316;
+  --dashboard-chart-9: #ec4899;
   --dashboard-chart-10: #475569;
   display: grid;
   gap: 12px;
-  padding: 12px;
-  border-radius: 16px;
-  background: #0b1f4d;
+  padding: 16px;
+  border: 1px solid #e5e7eb;
+  border-radius: 18px;
+  background: #f5f6f8;
   color: var(--foreground);
+  box-shadow: 0 8px 28px rgb(15 23 42 / 5%);
 }
 
 .app-topbar-reveal {
@@ -163,15 +165,23 @@
 .app-topbar:hover,
 .app-topbar:focus-within { transform: translateY(0); }
 
-/* Dashboard toolbar follows the same edge-reveal interaction as the main navbar. */
+/* Dashboard toolbar: a 12px reveal handle keeps the controls hidden without
+   changing document flow. This avoids the vertical jump caused by margins. */
 .dashboard-header-reveal {
   position: sticky;
   z-index: 45;
   top: 0;
   height: 12px;
-  margin-bottom: 0;
+  margin: 0;
   pointer-events: none;
-  transition: margin-bottom 180ms ease;
+}
+
+.dashboard-header-reveal::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: 12px;
+  pointer-events: auto;
 }
 
 .dashboard-header-toolbar {
@@ -183,11 +193,7 @@
   transition: transform 180ms ease;
   pointer-events: auto;
   background: var(--background);
-}
-
-.dashboard-header-reveal:hover,
-.dashboard-header-reveal:focus-within {
-  margin-bottom: 36px;
+  box-shadow: 0 6px 18px rgb(15 23 42 / 6%);
 }
 
 .dashboard-header-reveal:hover .dashboard-header-toolbar,
@@ -221,7 +227,7 @@
   --dashboard-chart-4: #0e7490;
   --dashboard-chart-5: #65a30d;
   --dashboard-chart-6: #c026d3;
-  background: #064e3b;
+  background: #f5f6f8;
 }
 
 .dashboard-workspace[data-theme="slate"] {
@@ -238,7 +244,7 @@
   --dashboard-chart-4: #7c3aed;
   --dashboard-chart-5: #b45309;
   --dashboard-chart-6: #0369a1;
-  background: #1e293b;
+  background: #f5f6f8;
 }
 
 .dashboard-slicers {
