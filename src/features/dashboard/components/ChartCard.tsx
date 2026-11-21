@@ -53,7 +53,7 @@ export function ChartCard({
       aria-label={widget.title}
       style={{ ...makeWidgetCardStyle(widget.cardStyle), ...style }}
       className={cn(
-        'min-w-0 gap-0 overflow-hidden py-0 transition-shadow hover:shadow-sm',
+        'h-full min-w-0 gap-0 overflow-hidden py-0 transition-shadow hover:shadow-sm',
         selected && 'border-brand/60 ring-2 ring-brand/20',
       )}
     >

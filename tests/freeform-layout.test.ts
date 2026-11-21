@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DashboardWidget, FreeformPos } from '@/domain/dashboard.types'
-import { ensureFreeformPositions, getFreeformCanvasHeight } from '@/services/freeform-layout.service'
+import { ensureFreeformPositions, findFreeformAlignment, getFreeformCanvasHeight, snapFreeformToGrid } from '@/services/freeform-layout.service'
 
 function kpi(id: string, freeformPos?: FreeformPos): DashboardWidget {
   return {
@@ -39,6 +39,23 @@ describe('freeform-layout.service', () => {
     const result = ensureFreeformPositions([first, second])
     expect(result[0].freeformPos).toEqual(first.freeformPos)
     expect(result[1].freeformPos).toEqual(second.freeformPos)
+  })
+
+  it('finds nearby vertical and horizontal alignment guides', () => {
+    const first = chart('first', { x: 100, y: 100, w: 400, h: 300 })
+    const second = chart('second', { x: 104, y: 105, w: 400, h: 300 })
+    expect(findFreeformAlignment([first, second], 'second', second.freeformPos!)).toEqual({
+      x: 100,
+      y: 100,
+      verticalGuide: 100,
+      horizontalGuide: 100,
+    })
+  })
+
+  it('snaps coordinates to the nearest grid interval', () => {
+    expect(snapFreeformToGrid(48)).toBe(40)
+    expect(snapFreeformToGrid(51)).toBe(60)
+    expect(snapFreeformToGrid(-5)).toBe(0)
   })
 
   it('keeps enough canvas height for the lowest widget', () => {

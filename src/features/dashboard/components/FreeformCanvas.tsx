@@ -1,13 +1,14 @@
 import { useState, useRef, useLayoutEffect, useEffect, useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Rnd } from 'react-rnd'
 import type { DatasetColumn, DatasetRow } from '@/domain/dataset.types'
 import type { ChartLayoutSize, ChartWidgetConfig, DashboardWidget, KpiWidgetConfig } from '@/domain/dashboard.types'
-import { ensureFreeformPositions, FREEFORM_CANVAS_WIDTH, getFreeformCanvasHeight } from '@/services/freeform-layout.service'
+import { ensureFreeformPositions, findFreeformAlignment, FREEFORM_CANVAS_WIDTH, FREEFORM_GRID_SIZE, getFreeformCanvasHeight, snapFreeformToGrid } from '@/services/freeform-layout.service'
 import type { ActiveFilterState, ChartFilterSelection } from '@/domain/filter.types'
 import { ChartCard } from './ChartCard'
 import { KpiCard } from './KpiCard'
 import { Button } from '@/components/ui/button'
-import { RotateCcw, Undo2, Redo2, Save, Move } from 'lucide-react'
+import { RotateCcw, Undo2, Redo2, Save, Move, Grid3X3, Magnet, Check } from 'lucide-react'
 import { toast } from 'sonner'
 
 interface FreeformCanvasProps {
@@ -26,7 +27,8 @@ interface FreeformCanvasProps {
   onMove: (widgetId: string, direction: 'up' | 'down') => void
   onDelete: (widget: KpiWidgetConfig | ChartWidgetConfig) => void
   onWidgetsChange: (widgets: DashboardWidget[]) => void
-  onSave: () => void
+  onSave: () => Promise<boolean>
+  onExit: () => void
 }
 
 export function FreeformCanvas({
@@ -46,11 +48,16 @@ export function FreeformCanvas({
   onDelete,
   onWidgetsChange,
   onSave,
+  onExit,
 }: FreeformCanvasProps) {
+  const navigate = useNavigate()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const [containerWidth, setContainerWidth] = useState<number>(FREEFORM_CANVAS_WIDTH)
   const [zIndexMap, setZIndexMap] = useState<Record<string, number>>({})
   const [highestZ, setHighestZ] = useState<number>(10)
+  const [showGrid, setShowGrid] = useState(true)
+  const [snapToGrid, setSnapToGrid] = useState(true)
+  const [alignmentGuides, setAlignmentGuides] = useState<{ vertical: number | null; horizontal: number | null }>({ vertical: null, horizontal: null })
 
   // Undo / Redo history
   const [history, setHistory] = useState<DashboardWidget[][]>(() => [ensureFreeformPositions(widgets)])
@@ -71,7 +78,8 @@ export function FreeformCanvas({
 
   const scale = containerWidth / FREEFORM_CANVAS_WIDTH
   const positionedWidgets = useMemo(() => ensureFreeformPositions(widgets), [widgets])
-  const activeWidgets = positionedWidgets.filter((widget) => widget.visible)
+  // Legacy dashboards may not have persisted `visible`; only explicit false hides a widget.
+  const activeWidgets = positionedWidgets.filter((widget) => widget.visible !== false)
 
   useEffect(() => {
     if (!widgets.some((widget) => !widget.freeformPos)) return
@@ -122,58 +130,63 @@ export function FreeformCanvas({
     setZIndexMap((prev) => ({ ...prev, [widgetId]: nextZ }))
   }
 
+  function getGuides(widgetId: string, position: { x: number; y: number; w: number; h: number }) {
+    return findFreeformAlignment(positionedWidgets, widgetId, position)
+  }
+
   const maxCanvasHeight = getFreeformCanvasHeight(positionedWidgets)
+  const gridBackground = showGrid ? {
+    backgroundImage: [
+      'linear-gradient(to right, color-mix(in srgb, var(--border) 70%, transparent) 1px, transparent 1px)',
+      'linear-gradient(to bottom, color-mix(in srgb, var(--border) 70%, transparent) 1px, transparent 1px)',
+      'linear-gradient(to right, color-mix(in srgb, var(--border) 38%, transparent) 1px, transparent 1px)',
+      'linear-gradient(to bottom, color-mix(in srgb, var(--border) 38%, transparent) 1px, transparent 1px)',
+    ].join(', '),
+    backgroundSize: [
+      `${FREEFORM_GRID_SIZE * 5 * scale}px ${FREEFORM_GRID_SIZE * 5}px`,
+      `${FREEFORM_GRID_SIZE * 5 * scale}px ${FREEFORM_GRID_SIZE * 5}px`,
+      `${FREEFORM_GRID_SIZE * scale}px ${FREEFORM_GRID_SIZE}px`,
+      `${FREEFORM_GRID_SIZE * scale}px ${FREEFORM_GRID_SIZE}px`,
+    ].join(', '),
+    backgroundPosition: '0 0',
+  } : undefined
 
   return (
     <div className="relative flex flex-col gap-3">
       {/* Freeform Toolbar */}
-      <div className="flex items-center justify-between rounded-lg border border-border/60 bg-card/60 px-4 py-2 backdrop-blur-sm" data-export-exclude>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-card/60 px-4 py-2 backdrop-blur-sm" data-export-exclude>
+        <div className="min-w-0 text-xs text-muted-foreground">
           <span className="font-medium text-foreground">Mode Kanvas Bebas (Freeform)</span>
-          <span>· Geser header widget untuk memindahkan, tarik sudut untuk mengubah ukuran.</span>
+          <span className="ml-2">· Pindahkan widget dengan menarik header; ubah ukuran dari tepinya.</span>
         </div>
-        <div className="flex items-center gap-1.5">
-          <Button
-            variant="default"
-            size="sm"
-            onClick={onSave}
-            className="h-7 px-2.5 text-xs gap-1"
-            title="Simpan Layout"
-          >
-            <Save className="size-3.5" />
-            Simpan
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button variant={showGrid ? 'default' : 'outline'} size="sm" aria-pressed={showGrid} onClick={() => setShowGrid((value) => !value)} className="h-7 gap-1 px-2.5 text-xs" title="Tampilkan/sembunyikan garis grid">
+            <Grid3X3 className="size-3.5" /> Grid
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleUndo}
-            disabled={historyIndex <= 0}
-            className="h-7 px-2.5 text-xs gap-1"
-            title="Undo perubahan layout"
-          >
-            <Undo2 className="size-3.5" />
-            Undo
+          <Button variant={snapToGrid ? 'default' : 'outline'} size="sm" aria-pressed={snapToGrid} onClick={() => setSnapToGrid((value) => !value)} className="h-7 gap-1 px-2.5 text-xs" title="Snap ke grid dan garis sejajar">
+            <Magnet className="size-3.5" /> Snap
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleRedo}
-            disabled={historyIndex >= history.length - 1}
-            className="h-7 px-2.5 text-xs gap-1"
-            title="Redo perubahan layout"
-          >
-            <Redo2 className="size-3.5" />
-            Redo
+          <Button variant="outline" size="sm" onClick={handleUndo} disabled={historyIndex <= 0} className="h-7 gap-1 px-2.5 text-xs" title="Undo perubahan layout">
+            <Undo2 className="size-3.5" /> Undo
           </Button>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={handleResetLayout}
-            className="h-7 px-2.5 text-xs gap-1"
-            title="Reset posisi semua widget"
-          >
-            <RotateCcw className="size-3.5" />
-            Reset
+          <Button variant="outline" size="sm" onClick={handleRedo} disabled={historyIndex >= history.length - 1} className="h-7 gap-1 px-2.5 text-xs" title="Redo perubahan layout">
+            <Redo2 className="size-3.5" /> Redo
+          </Button>
+          <Button variant="outline" size="sm" onClick={handleResetLayout} className="h-7 gap-1 px-2.5 text-xs" title="Reset posisi semua widget">
+            <RotateCcw className="size-3.5" /> Reset
+          </Button>
+          <Button variant="default" size="sm" onClick={() => void onSave()} className="h-7 gap-1 px-2.5 text-xs" title="Simpan layout">
+            <Save className="size-3.5" /> Simpan
+          </Button>
+          <Button variant="outline" size="sm" onClick={onExit} className="h-7 gap-1 px-2.5 text-xs" title="Selesai dan kembali ke tampilan dashboard">
+            <Check className="size-3.5" /> Selesai
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => {
+            void onSave().then((saved) => {
+              if (saved) navigate('/dashboards')
+            })
+          }} className="h-7 px-2.5 text-xs" title="Simpan layout lalu kembali ke daftar dashboard">
+            Simpan & kembali
           </Button>
         </div>
       </div>
@@ -182,7 +195,7 @@ export function FreeformCanvas({
       <div
         ref={containerRef}
         className="relative w-full rounded-xl border border-dashed border-border/80 bg-background/40 overflow-hidden"
-        style={{ minHeight: `${maxCanvasHeight}px` }}
+        style={{ minHeight: `${maxCanvasHeight}px`, ...gridBackground }}
       >
         {activeWidgets.map((widget, index) => {
           const pos = widget.freeformPos ?? { x: 20, y: 20, w: 570, h: 380 }
@@ -201,6 +214,8 @@ export function FreeformCanvas({
               scale={1}
               dragHandleClassName="freeform-drag-handle"
               bounds="parent"
+              dragGrid={snapToGrid ? [FREEFORM_GRID_SIZE * scale, FREEFORM_GRID_SIZE] : undefined}
+              resizeGrid={snapToGrid ? [FREEFORM_GRID_SIZE * scale, FREEFORM_GRID_SIZE] : undefined}
               style={{ zIndex }}
               onDragStart={() => {
                 bringToFront(widget.id)
@@ -210,30 +225,56 @@ export function FreeformCanvas({
                 bringToFront(widget.id)
                 onSelect(widget.id)
               }}
-              onDragStop={(_e, d) => {
-                const logicalX = Math.round(d.x / scale)
-                const logicalY = Math.round(d.y)
+              onDrag={(_e, data) => {
+                const guides = getGuides(widget.id, { ...pos, x: data.x / scale, y: data.y })
+                setAlignmentGuides({
+                  vertical: showGrid ? guides.verticalGuide ?? null : null,
+                  horizontal: showGrid ? guides.horizontalGuide ?? null : null,
+                })
+              }}
+              onDragStop={(_e, data) => {
+                const raw = { ...pos, x: data.x / scale, y: data.y }
+                const guides = getGuides(widget.id, raw)
+                const logicalX = snapToGrid ? guides.x ?? snapFreeformToGrid(raw.x) : Math.round(raw.x)
+                const logicalY = snapToGrid ? guides.y ?? snapFreeformToGrid(raw.y) : Math.round(raw.y)
+                setAlignmentGuides({ vertical: null, horizontal: null })
                 const updated = positionedWidgets.map((item) =>
                   item.id === widget.id
-                    ? { ...item, freeformPos: { ...pos, x: Math.max(0, logicalX), y: Math.max(0, logicalY) } }
+                    ? { ...item, freeformPos: { ...pos, x: logicalX, y: logicalY } }
                     : item,
                 )
                 pushHistory(updated)
               }}
+              onResize={(_e, _direction, ref, _delta, position) => {
+                const current = {
+                  x: position.x / scale,
+                  y: position.y,
+                  w: ref.offsetWidth / scale,
+                  h: ref.offsetHeight,
+                }
+                const guides = getGuides(widget.id, current)
+                setAlignmentGuides({
+                  vertical: showGrid ? guides.verticalGuide ?? null : null,
+                  horizontal: showGrid ? guides.horizontalGuide ?? null : null,
+                })
+              }}
               onResizeStop={(_e, _direction, ref, _delta, position) => {
-                const logicalW = Math.round(ref.offsetWidth / scale)
-                const logicalH = Math.round(ref.offsetHeight)
-                const logicalX = Math.round(position.x / scale)
-                const logicalY = Math.round(position.y)
+                const logicalW = Math.max(200, Math.round(ref.offsetWidth / scale))
+                const logicalH = Math.max(100, Math.round(ref.offsetHeight))
+                const raw = { x: position.x / scale, y: position.y, w: logicalW, h: logicalH }
+                const guides = getGuides(widget.id, raw)
+                const logicalX = snapToGrid ? guides.x ?? snapFreeformToGrid(raw.x) : Math.round(raw.x)
+                const logicalY = snapToGrid ? guides.y ?? snapFreeformToGrid(raw.y) : Math.round(raw.y)
+                setAlignmentGuides({ vertical: null, horizontal: null })
                 const updated = positionedWidgets.map((item) =>
                   item.id === widget.id
                     ? {
                         ...item,
                         freeformPos: {
-                          x: Math.max(0, logicalX),
-                          y: Math.max(0, logicalY),
-                          w: Math.max(200, logicalW),
-                          h: Math.max(100, logicalH),
+                          x: logicalX,
+                          y: logicalY,
+                          w: snapToGrid ? snapFreeformToGrid(logicalW) : logicalW,
+                          h: snapToGrid ? snapFreeformToGrid(logicalH) : logicalH,
                         },
                       }
                     : item,
@@ -302,6 +343,20 @@ export function FreeformCanvas({
             </Rnd>
           )
         })}
+        {alignmentGuides.vertical !== null ? (
+          <div
+            className="pointer-events-none absolute inset-y-0 z-[1000] border-l-2 border-dashed border-brand/90"
+            style={{ left: alignmentGuides.vertical * scale }}
+            aria-hidden="true"
+          />
+        ) : null}
+        {alignmentGuides.horizontal !== null ? (
+          <div
+            className="pointer-events-none absolute inset-x-0 z-[1000] border-t-2 border-dashed border-brand/90"
+            style={{ top: alignmentGuides.horizontal }}
+            aria-hidden="true"
+          />
+        ) : null}
       </div>
     </div>
   )

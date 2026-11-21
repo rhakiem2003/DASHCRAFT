@@ -21,6 +21,7 @@ import { storageErrorMessage, toStorageError } from '@/db/storage-errors'
 import { applyFilters, countActiveFilters, getInteractionFilters, toggleChartFilters } from '@/services/filter.service'
 import { useDashboardStore } from '@/state/dashboard-store'
 import { datasetRepository } from '@/db/repositories/dataset.repository'
+import { ensureFreeformPositions } from '@/services/freeform-layout.service'
 import {
   createChartWidgetFromRecommendation,
   createDefaultChartWidget,
@@ -178,8 +179,14 @@ export function useDashboardWorkspace() {
 
     setSaving(true)
     try {
+      let dashboardToSave = dashboard
+      if (dashboard.layout?.mode === 'freeform' && dashboard.widgets.some((widget) => !widget.freeformPos)) {
+        const widgets = ensureFreeformPositions(dashboard.widgets)
+        setDashboardWidgets(dashboard.id, widgets)
+        dashboardToSave = { ...dashboard, widgets }
+      }
       const savedRevision = getDashboardRevision(dashboard.id)
-      const saved = await saveWorkspace({ dataset, dashboard, filterState })
+      const saved = await saveWorkspace({ dataset, dashboard: dashboardToSave, filterState })
       markDashboardSaved(saved.id, saved.updatedAt, savedRevision)
       toast.success('Dashboard tersimpan')
       return true
@@ -191,7 +198,7 @@ export function useDashboardWorkspace() {
     } finally {
       setSaving(false)
     }
-  }, [dashboard, dataset, filterState, markDashboardSaved, getDashboardRevision])
+  }, [dashboard, dataset, filterState, markDashboardSaved, getDashboardRevision, setDashboardWidgets])
 
   function selectWidget(widgetId: string) {
     setSelectedWidgetId(widgetId)
@@ -206,10 +213,20 @@ export function useDashboardWorkspace() {
     setEditingWidgetId(null)
   }
 
+  function insertWidget(widget: DashboardWidget) {
+    if (!dashboard) return
+    if (dashboard.layout?.mode === 'freeform') {
+      // Give new widgets a persisted position before the canvas renders them.
+      setDashboardWidgets(dashboard.id, ensureFreeformPositions([...dashboard.widgets, widget]))
+    } else {
+      addWidget(dashboard.id, widget)
+    }
+  }
+
   function addKpi() {
     if (!dashboard || !dataset) return
     const widget = createDefaultKpiWidget(dataset.columns, dashboard.widgets.length)
-    addWidget(dashboard.id, widget)
+    insertWidget(widget)
     openEditor(widget.id)
     toast.success('KPI ditambahkan')
   }
@@ -217,7 +234,7 @@ export function useDashboardWorkspace() {
   function addChart() {
     if (!dashboard || !dataset) return
     const widget = createDefaultChartWidget(dataset.columns, dashboard.widgets.length)
-    addWidget(dashboard.id, widget)
+    insertWidget(widget)
     openEditor(widget.id)
     toast.success('Grafik ditambahkan')
   }
@@ -225,7 +242,7 @@ export function useDashboardWorkspace() {
   function addSuggestedChart(recommendation: ChartRecommendation) {
     if (!dashboard) return
     const widget = createChartWidgetFromRecommendation(recommendation, dashboard.widgets.length)
-    addWidget(dashboard.id, widget)
+    insertWidget(widget)
     setSelectedWidgetId(widget.id)
     toast.success(`“${widget.title}” ditambahkan`)
   }

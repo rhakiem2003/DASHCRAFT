@@ -313,7 +313,8 @@ export function DashboardBuilderPage() {
             bentoPreset={bentoPreset}
             onBentoWidgetsChange={workspace.setWidgets}
             onBentoSpanChange={handleBentoSpanChange}
-            onSave={() => void workspace.saveDashboard()}
+            onSave={() => workspace.saveDashboard()}
+            onExitFreeform={() => handleLayoutModeChange('flow')}
             fit={fit}
             stacked={stacked}
             compact={exportState.busy === 'pdf'}

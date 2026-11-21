@@ -89,7 +89,7 @@ export function KpiCard({
           onSelect()
         }
       }}
-      className={cn('group min-w-0 cursor-pointer gap-0 overflow-hidden py-0 transition-all outline-none hover:border-brand/40 hover:shadow-sm focus-visible:ring-3 focus-visible:ring-ring/40', selected && 'border-brand/60 ring-2 ring-brand/20')}
+      className={cn('group h-full min-w-0 cursor-pointer gap-0 overflow-hidden py-0 transition-all outline-none hover:border-brand/40 hover:shadow-sm focus-visible:ring-3 focus-visible:ring-ring/40', selected && 'border-brand/60 ring-2 ring-brand/20')}
     >
       <div className="flex min-w-0 items-center justify-between gap-2 px-3 pt-3">
         <div className="flex min-w-0 items-center gap-2">
