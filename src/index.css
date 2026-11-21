@@ -440,13 +440,14 @@
   left: 0;
   display: flex;
   width: 330px;
-  height: min(82vh, calc(100vh - 88px));
+  height: calc(100vh - 80px);
   transform: translateX(calc(-100% + 36px));
   transition: transform 180ms ease;
 }
 
 .dashboard-workspace-sidebar:hover,
-.dashboard-workspace-sidebar:has(:focus-visible),
+.dashboard-workspace-sidebar:has(:focus-within),
+.dashboard-workspace-sidebar:has([data-state="open"]),
 .dashboard-workspace-sidebar-pinned { transform: translateX(0); }
 
 .dashboard-workspace-sidebar-surface {

@@ -154,10 +154,13 @@ export function DashboardBuilderPage() {
     return Boolean(range && (range.start || range.end))
   })
 
-  function handleLayoutModeChange(mode: 'flow' | 'bento') {
+  function handleLayoutModeChange(mode: 'flow' | 'bento' | 'freeform') {
     if (mode === 'bento') {
       workspace.setLayout({ mode: 'bento', preset: bentoPreset })
       workspace.setWidgets(applyBentoPreset(workspace.orderedWidgets, bentoPreset))
+    } else if (mode === 'freeform') {
+      workspace.setLayout({ mode: 'freeform' })
+      setBentoEditMode(false)
     } else {
       workspace.setLayout({ mode: 'flow' })
       setBentoEditMode(false)
@@ -288,6 +291,7 @@ export function DashboardBuilderPage() {
           />
         ) : (
           <DashboardVisualGrid
+            key={dashboard.id}
             kpiWidgets={workspace.kpiWidgets}
             chartWidgets={workspace.chartWidgets}
             columns={dataset.columns}
@@ -296,7 +300,8 @@ export function DashboardBuilderPage() {
             filterState={workspace.filterState}
             onFilterSelect={workspace.selectChartFilters}
             selectedWidgetId={workspace.selectedWidgetId}
-            onSelect={workspace.openEditor}
+            onSelect={workspace.selectWidget}
+            onEdit={workspace.openEditor}
             onCode={setCodeWidgetId}
             onResize={(widget, size) => workspace.updateWidget({ ...widget, layoutSize: size })}
             onDuplicate={workspace.duplicateWidget}
@@ -308,6 +313,7 @@ export function DashboardBuilderPage() {
             bentoPreset={bentoPreset}
             onBentoWidgetsChange={workspace.setWidgets}
             onBentoSpanChange={handleBentoSpanChange}
+            onSave={() => void workspace.saveDashboard()}
             fit={fit}
             stacked={stacked}
             compact={exportState.busy === 'pdf'}

@@ -26,10 +26,10 @@ const VIEWS: Array<{ id: SidebarView; label: string; icon: typeof BarChart3 }> =
 export function DashboardWorkspaceSidebar({
   dataset,
   dashboardName,
-  rowCount,
-  widgetCount,
-  filteredRowCount,
-  hasActiveFilters,
+  rowCount: _rowCount,
+  widgetCount: _widgetCount,
+  filteredRowCount: _filteredRowCount,
+  hasActiveFilters: _hasActiveFilters,
   onRename,
   filters,
   filterState,
@@ -115,24 +115,26 @@ export function DashboardWorkspaceSidebar({
                   className="h-6 w-full rounded-md border border-brand/40 bg-card px-1.5 text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                 />
               ) : (
+              <div className="flex items-center gap-1">
                 <button
                   type="button"
                   title="Klik untuk ganti nama"
                   onClick={() => { setNameDraft(dashboardName); setRenaming(true) }}
-                  className="group flex w-full min-w-0 items-center gap-1.5 text-left text-sm font-semibold outline-none hover:text-brand focus-visible:ring-2 focus-visible:ring-ring/40"
+                  className="group flex min-w-0 items-center gap-1.5 text-left text-sm font-semibold outline-none hover:text-brand focus-visible:ring-2 focus-visible:ring-ring/40"
                 >
                   <span className="truncate">{dashboardName}</span>
                   <Pencil className="size-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-60" aria-hidden="true" />
                 </button>
+              </div>
               )
             ) : (
               <h2 className="truncate text-sm font-semibold">{VIEWS.find((item) => item.id === view)?.label}</h2>
             )}
-            <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
-              {rowCount} baris · {hasActiveFilters ? `${filteredRowCount} setelah filter` : `${widgetCount} visual`}
+            <p className="mt-0.5 truncate text-[10px] text-muted-foreground" title={`Sumber: ${dataset.sourceFileName}`}>
+              Sumber: {dataset.sourceFileName}
             </p>
           </div>
-          <Button size="icon-sm" variant="ghost" onClick={() => setPinned((current) => !current)} aria-label={pinned ? 'Lepas pin sidebar' : 'Pin sidebar terbuka'} title={pinned ? 'Lepas pin' : 'Pin sidebar'}>
+          <Button size="icon-sm" variant="ghost" aria-pressed={pinned} onClick={() => setPinned((current) => !current)} aria-label={pinned ? 'Lepas pin sidebar' : 'Pin sidebar terbuka'} title={pinned ? 'Lepas pin' : 'Pin sidebar'}>
             {pinned ? <PinOff className="size-4" /> : <Pin className="size-4" />}
           </Button>
         </div>
@@ -147,25 +149,21 @@ export function DashboardWorkspaceSidebar({
         <div className="dashboard-workspace-sidebar-scroll">
           {view === 'dashboard' ? (
             <>
-              <div className="space-y-2 border-b p-3">
+              <div className="border-b p-3">
                 <div className="grid grid-cols-2 gap-2">
                   <Button size="sm" onClick={onAddKpi}>
-                    <Plus className="size-4" />
-                    Tambah KPI
+                    <Plus className="size-3.5" />
+                    KPI ({kpiCount})
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => setGalleryOpen(true)}>
-                    <LineChart className="size-4" />
-                    Tambah visual
+                    <LineChart className="size-3.5" />
+                    Grafik ({chartCount})
                   </Button>
                 </div>
-                <p className="text-[11px] text-muted-foreground">
-                  {kpiCount} KPI · {chartCount} grafik
-                </p>
-                <p className="truncate text-[10px] text-muted-foreground" title={dataset.sourceFileName}>
-                  Sumber: {dataset.sourceFileName}
-                </p>
               </div>
-              <GlobalFilterBar filters={filters} columns={dataset.columns} rows={dataset.rows} state={filterState} onChange={onFilterChange} onReset={onResetFilters} onAddFilter={onAddFilter} />
+              <div onPointerDownCapture={() => setPinned(true)}>
+                <GlobalFilterBar filters={filters} columns={dataset.columns} rows={dataset.rows} state={filterState} onChange={onFilterChange} onReset={onResetFilters} onAddFilter={onAddFilter} />
+              </div>
               <AddVisualDialog
                 open={galleryOpen}
                 onOpenChange={setGalleryOpen}

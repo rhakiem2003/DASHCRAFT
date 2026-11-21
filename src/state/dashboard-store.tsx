@@ -35,6 +35,7 @@ interface DashboardStoreValue {
   setDashboardLayout: (dashboardId: string, layout: DashboardLayout | undefined) => void
   setDashboardWidgets: (dashboardId: string, widgets: DashboardWidget[]) => void
   updateWidget: (dashboardId: string, widget: DashboardWidget) => void
+  updateWidgetPosition: (dashboardId: string, widgetId: string, x: number, y: number, w: number, h: number) => void
   setDashboardFilters: (dashboardId: string, filters: DashboardFilterConfig[]) => void
   setDashboardBackground: (dashboardId: string, background: DashboardBackground | undefined) => void
   addWidget: (dashboardId: string, widget: DashboardWidget) => void
@@ -195,6 +196,21 @@ export function DashboardStoreProvider({ children }: { children: ReactNode }) {
           ...dashboard,
           updatedAt: new Date().toISOString(),
           widgets: dashboard.widgets.map((item) => (item.id === widget.id ? widget : item)),
+        }
+      }),
+    )
+    setDirtyIds((previous) => ({ ...previous, [dashboardId]: true }))
+  }, [])
+
+  const updateWidgetPosition = useCallback((dashboardId: string, widgetId: string, x: number, y: number, w: number, h: number) => {
+    bumpRevision(dashboardId)
+    setDashboards((previous) =>
+      previous.map((dashboard) => {
+        if (dashboard.id !== dashboardId) return dashboard
+        return {
+          ...dashboard,
+          updatedAt: new Date().toISOString(),
+          widgets: dashboard.widgets.map((item) => (item.id === widgetId ? { ...item, freeformPos: { x, y, w, h } } : item)),
         }
       }),
     )
@@ -399,6 +415,7 @@ export function DashboardStoreProvider({ children }: { children: ReactNode }) {
       setDashboardLayout,
       setDashboardWidgets,
       updateWidget,
+      updateWidgetPosition,
       setDashboardFilters,
       setDashboardBackground,
       addWidget,
@@ -430,6 +447,7 @@ export function DashboardStoreProvider({ children }: { children: ReactNode }) {
       setDashboardLayout,
       setDashboardWidgets,
       updateWidget,
+      updateWidgetPosition,
       setDashboardFilters,
       setDashboardBackground,
       addWidget,

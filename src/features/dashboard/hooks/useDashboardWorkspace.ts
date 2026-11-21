@@ -193,8 +193,12 @@ export function useDashboardWorkspace() {
     }
   }, [dashboard, dataset, filterState, markDashboardSaved, getDashboardRevision])
 
-  function openEditor(widgetId: string) {
+  function selectWidget(widgetId: string) {
     setSelectedWidgetId(widgetId)
+  }
+
+  function openEditor(widgetId: string) {
+    selectWidget(widgetId)
     setEditingWidgetId(widgetId)
   }
 
@@ -339,6 +343,7 @@ export function useDashboardWorkspace() {
     saving,
     activeFilterCount: countActiveFilters(filterState),
     saveDashboard,
+    selectWidget,
     openEditor,
     closeEditor,
     addKpi,
