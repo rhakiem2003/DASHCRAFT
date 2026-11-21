@@ -171,7 +171,7 @@
 .dashboard-header-reveal {
   position: fixed;
   z-index: 49;
-  top: 12px;
+  top: 64px;
   left: max(56px, calc((100vw - 1440px) / 2 + 56px));
   right: max(56px, calc((100vw - 1440px) / 2 + 56px));
   height: 12px;
