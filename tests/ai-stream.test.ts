@@ -168,7 +168,7 @@ describe('fallback thinkingConfig', () => {
     const dataset = await miniDataset()
     const stub = stubFetch(() => new Response(JSON.stringify({ error: { message: 'API key not valid. Please pass a valid API key.' } }), { status: 400 }))
     try {
-      await expect(generateDashboardPlan({ dataset, apiKey: 'salah', description: '' })).rejects.toThrow('API key not valid')
+      await expect(generateDashboardPlan({ dataset, apiKey: 'salah', description: '' })).rejects.toThrow('API key Gemini tidak valid')
       expect(stub.calls).toBe(1)
     } finally {
       stub.restore()

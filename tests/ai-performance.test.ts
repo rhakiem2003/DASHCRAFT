@@ -184,7 +184,7 @@ describe('AI advisor request reliability', () => {
     }) as typeof fetch
 
     try {
-      await expect(requestAiDashboardAdvice(dataset, dashboard, 'test-key')).rejects.toThrow('Kuota atau batas permintaan')
+      await expect(requestAiDashboardAdvice(dataset, dashboard, 'test-key')).rejects.toThrow('Kuota atau batas pemakaian Gemini habis')
       expect(calls).toBe(1)
     } finally {
       globalThis.fetch = originalFetch
@@ -247,7 +247,7 @@ describe('Gemini error classification', () => {
 
   it('maps common API failures to actionable Indonesian messages', () => {
     expect(explainGeminiHttpError(403, 'Forbidden')).toContain('API key')
-    expect(explainGeminiHttpError(429, 'RESOURCE_EXHAUSTED')).toContain('RPM, TPM, RPD')
+    expect(explainGeminiHttpError(429, 'RESOURCE_EXHAUSTED')).toContain('RPD, saldo')
     expect(explainGeminiHttpError(503, 'overloaded')).toContain('sedang sibuk')
   })
 })
