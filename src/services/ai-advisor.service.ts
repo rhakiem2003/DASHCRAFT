@@ -2,33 +2,143 @@ import type { Dataset } from '@/domain/dataset.types'
 import type { Dashboard } from '@/domain/dashboard.types'
 import { buildAiSafeDatasetSummary } from './insight.service'
 import DASHCRAFT_CONTEXT from './dashcraft-agent-context.json'
+import {
+  explainGeminiHttpError,
+  GEMINI_MODELS,
+  isRetryableGeminiStatus,
+  waitForRetry,
+} from './gemini-api.service'
 
 export const GEMINI_KEY_STORAGE = 'dashcraft:gemini-api-key'
 
-export async function requestAiDashboardAdvice(dataset: Dataset, dashboard: Dashboard, apiKey: string): Promise<string> {
-  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
-    },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: `Use this application context when giving advice:\n${JSON.stringify(DASHCRAFT_CONTEXT)}` }] },
+const ADVICE_TIMEOUT_MS = 45_000
+const MAX_TRANSIENT_RETRIES = 1
+
+interface GeminiAdviceResponse {
+  candidates?: Array<{
+    content?: { parts?: Array<{ text?: string }> }
+    finishReason?: string
+  }>
+  promptFeedback?: { blockReason?: string }
+  error?: { message?: string }
+}
+
+export async function requestAiDashboardAdvice(
+  dataset: Dataset,
+  dashboard: Dashboard,
+  apiKey: string,
+  externalSignal?: AbortSignal,
+): Promise<string> {
+  const controller = new AbortController()
+  let timedOut = false
+  const timeout = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, ADVICE_TIMEOUT_MS)
+  const forwardAbort = () => controller.abort()
+
+  if (externalSignal?.aborted) controller.abort()
+  else externalSignal?.addEventListener('abort', forwardAbort, { once: true })
+
+  try {
+    // This aggregation yields between chunks. The loading state can paint and
+    // large/high-cardinality datasets cannot allocate an unbounded category map.
+    const datasetSummary = await buildAiSafeDatasetSummary(dataset, controller.signal)
+    const dashboardSummary = {
+      name: dashboard.name,
+      widgets: dashboard.widgets.filter((widget) => widget.visible).map((widget) =>
+        widget.kind === 'kpi'
+          ? { kind: widget.kind, title: widget.title, metric: widget.metric, fieldId: widget.fieldId }
+          : {
+              kind: widget.kind,
+              title: widget.title,
+              chartType: widget.chartType,
+              categoryFieldId: widget.categoryFieldId,
+              valueFieldId: widget.valueFieldId,
+            },
+      ),
+    }
+    const body = JSON.stringify({
+      systemInstruction: {
+        parts: [{
+          text: 'Use this application context when giving advice:\n' + JSON.stringify(DASHCRAFT_CONTEXT),
+        }],
+      },
       contents: [{
         role: 'user',
-        parts: [{ text: `Review this dataset profile and current dashboard state. Return Indonesian text with up to 3 actionable insights, then up to 3 dashboard suggestions. Each insight must cite supplied numbers/fields. Prefer suggestions that fill gaps in the current dashboard. Do not claim causation. Keep the advice short.\n\nCurrent dashboard:\n${JSON.stringify({ name: dashboard.name, widgets: dashboard.widgets.filter((widget) => widget.visible).map((widget) => widget.kind === 'kpi'
-          ? { kind: widget.kind, title: widget.title, metric: widget.metric, fieldId: widget.fieldId }
-          : { kind: widget.kind, title: widget.title, chartType: widget.chartType, categoryFieldId: widget.categoryFieldId, valueFieldId: widget.valueFieldId }) })}\n\nDataset summary:\n${JSON.stringify(buildAiSafeDatasetSummary(dataset))}` }],
+        parts: [{
+          text: [
+            'Review this dataset profile and current dashboard state.',
+            'Return Indonesian text with up to 3 actionable insights, then up to 3 dashboard suggestions.',
+            'Each insight must cite supplied numbers/fields. Prefer suggestions that fill gaps in the current dashboard.',
+            'Do not claim causation. Keep the advice concise.',
+            '\n\nCurrent dashboard:\n' + JSON.stringify(dashboardSummary),
+            '\n\nDataset summary:\n' + JSON.stringify(datasetSummary),
+          ].join('\n'),
+        }],
       }],
-      generationConfig: { temperature: 0.2, maxOutputTokens: 2000, thinkingConfig: { thinkingLevel: 'low' } },
-    }),
-  })
-  if (!response.ok) {
-    const details = await response.json().catch(() => null) as { error?: { message?: string } } | null
-    throw new Error(details?.error?.message ?? `Gemini API returned HTTP ${response.status}. Check the key and API access.`)
+      // Flash-Lite is sufficient for short grounded advice; no reasoning
+      // budget is needed for this task.
+      generationConfig: { temperature: 0.1, maxOutputTokens: 900 },
+    })
+
+    let response: Response | null = null
+    for (let attempt = 0; attempt <= MAX_TRANSIENT_RETRIES; attempt += 1) {
+      try {
+        response = await fetch(
+          'https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODELS.dashboardAdvice + ':generateContent',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-goog-api-key': apiKey,
+            },
+            body,
+            signal: controller.signal,
+          },
+        )
+      } catch (cause) {
+        if (controller.signal.aborted) throw cause
+        if (attempt < MAX_TRANSIENT_RETRIES && cause instanceof TypeError) {
+          await waitForRetry(650, controller.signal)
+          continue
+        }
+        throw new Error('Tidak dapat terhubung ke Gemini. Periksa internet, DNS, dan pembatasan jaringan browser.')
+      }
+
+      if (response.ok) break
+
+      const details = await response.json().catch(() => null) as GeminiAdviceResponse | null
+      const detail = details?.error?.message ?? ''
+      if (attempt < MAX_TRANSIENT_RETRIES && isRetryableGeminiStatus(response.status)) {
+        await waitForRetry(650 * (attempt + 1), controller.signal)
+        continue
+      }
+      throw new Error(explainGeminiHttpError(response.status, detail))
+    }
+
+    if (!response?.ok) throw new Error('Gemini tidak memberikan respons yang dapat digunakan.')
+    const payload = await response.json() as GeminiAdviceResponse
+    if (payload.candidates?.[0]?.finishReason === 'MAX_TOKENS') {
+      throw new Error('Saran AI terpotong. Coba lagi dengan permintaan yang lebih ringkas.')
+    }
+    if (payload.promptFeedback?.blockReason) {
+      throw new Error('Permintaan AI diblokir oleh filter keamanan Gemini. Ubah deskripsi atau ringkasan data.')
+    }
+    const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('').trim()
+    if (!text) throw new Error('AI tidak mengembalikan saran. Coba lagi atau gunakan mode Auto.')
+    return text
+  } catch (cause) {
+    if (controller.signal.aborted) {
+      if (externalSignal?.aborted) throw new Error('Permintaan AI dibatalkan.')
+      if (timedOut) throw new Error('AI Advisor melewati batas 45 detik. Coba lagi atau gunakan mode Auto.')
+    }
+    if (cause instanceof TypeError) {
+      throw new Error('Tidak dapat terhubung ke Gemini. Periksa internet, DNS, dan pembatasan jaringan browser.')
+    }
+    throw cause
+  } finally {
+    clearTimeout(timeout)
+    externalSignal?.removeEventListener('abort', forwardAbort)
   }
-  const payload = await response.json() as { candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }> }
-  const text = payload.candidates?.[0]?.content?.parts?.map((part) => part.text ?? '').join('').trim()
-  if (!text) throw new Error('AI did not return advice. Try again or use Auto mode.')
-  return text
 }
