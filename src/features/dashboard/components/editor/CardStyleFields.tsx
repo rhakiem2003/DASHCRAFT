@@ -1,3 +1,4 @@
+import { Info, Rainbow } from 'lucide-react'
 import type { DashboardWidget, WidgetCardStyle } from '@/domain/dashboard.types'
 import { cn } from '@/lib/utils'
 import { EditorField } from './EditorField'
@@ -11,6 +12,15 @@ const CARD_SWATCHES: Array<{ label: string; value?: string }> = [
   { label: 'Merah muda', value: '#fdf2f8' },
   { label: 'Gelap', value: '#1e293b' },
 ]
+
+function RainbowPicker({ value, label, onChange }: { value: string; label: string; onChange: (value: string) => void }) {
+  return (
+    <label className="dashboard-rainbow-picker" title={label}>
+      <input type="color" value={value} aria-label={label} onChange={(event) => onChange(event.target.value)} />
+      <Rainbow className="size-4" aria-hidden="true" />
+    </label>
+  )
+}
 
 export function CardStyleFields({
   widget,
@@ -31,62 +41,36 @@ export function CardStyleFields({
   }
 
   return (
-    <div className="space-y-4 rounded-lg border bg-secondary/30 p-3">
+    <div className="space-y-3 rounded-lg border bg-secondary/30 p-3">
       <EditorField label="Warna kartu">
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           {CARD_SWATCHES.map((swatch) => {
             const active = swatch.value ? style?.background === swatch.value : !style?.background
             return (
-              <button
-                key={swatch.label}
-                type="button"
-                title={swatch.label}
-                aria-label={`Warna kartu: ${swatch.label}`}
-                aria-pressed={active}
-                onClick={() => patch({ background: swatch.value })}
-                className={cn(
-                  'size-7 rounded-full border outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  active && 'ring-2 ring-brand ring-offset-1',
-                )}
-                style={swatch.value
-                  ? { backgroundColor: swatch.value }
-                  : { background: 'linear-gradient(135deg, var(--card) 50%, var(--background) 50%)' }}
+              <button key={swatch.label} type="button" title={swatch.label} aria-label={'Warna kartu: ' + swatch.label} aria-pressed={active} onClick={() => patch({ background: swatch.value })}
+                className={cn('size-7 rounded-full border outline-none focus-visible:ring-2 focus-visible:ring-ring', active && 'ring-2 ring-brand ring-offset-1')}
+                style={swatch.value ? { backgroundColor: swatch.value } : { background: 'linear-gradient(135deg, var(--card) 50%, var(--background) 50%)' }}
               />
             )
           })}
-          <input
-            type="color"
-            aria-label="Warna kartu khusus"
-            title="Warna khusus"
-            value={style?.background ?? '#ffffff'}
-            onChange={(event) => patch({ background: event.target.value })}
-            className="h-7 w-9 cursor-pointer rounded border bg-transparent p-0.5"
-          />
+          <RainbowPicker value={style?.background ?? '#ffffff'} label="Warna kartu khusus" onChange={(color) => patch({ background: color })} />
         </div>
       </EditorField>
-      <EditorField
-        label="Warna aksen"
-        hint="Aksen mewarnai grafik satu warna dan ikon KPI di kartu ini. Warna teks menyesuaikan otomatis agar tetap terbaca di atas warna kartu."
-      >
-        <div className="flex items-center gap-2">
-          <input
-            type="color"
-            aria-label="Warna aksen kartu"
-            value={style?.accent ?? '#1d4ed8'}
-            onChange={(event) => patch({ accent: event.target.value })}
-            className="h-8 w-12 cursor-pointer rounded border bg-transparent p-0.5"
-          />
+
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="text-xs font-medium text-muted-foreground">Warna aksen</span>
+          <span title="Aksen mewarnai grafik satu warna dan ikon KPI. Warna teks menyesuaikan agar tetap terbaca."><Info className="size-3.5 shrink-0 text-muted-foreground" /></span>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <RainbowPicker value={style?.accent ?? '#1d4ed8'} label="Warna aksen kartu" onChange={(color) => patch({ accent: color })} />
           {style?.accent ? (
-            <button
-              type="button"
-              onClick={() => patch({ accent: undefined })}
-              className="rounded-md border px-2 py-1 text-[11px] text-muted-foreground hover:bg-secondary"
-            >
-              Reset ke tema
+            <button type="button" onClick={() => patch({ accent: undefined })} className="rounded-md border px-2 py-1 text-[11px] text-muted-foreground hover:bg-secondary">
+              Reset
             </button>
           ) : null}
         </div>
-      </EditorField>
+      </div>
     </div>
   )
 }

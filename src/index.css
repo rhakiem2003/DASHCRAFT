@@ -611,3 +611,271 @@
 .bb-tile-chart > div:last-child { display: flex; flex-direction: column; }
 .bb-tile-chart > div:last-child > div:first-child { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .bb-tile-chart .recharts-responsive-container { flex: 1; min-height: 0; height: 100% !important; }
+
+
+/* Workspace builder: sheet navigation on the left, canvas in the center, actions on the right. */
+.dashboard-workspace {
+  grid-template-columns: 232px minmax(0, 1fr) 76px;
+  align-items: stretch;
+  gap: 12px;
+  padding: 12px;
+}
+.dashboard-main {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+.dashboard-left-sidebar {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  padding: 12px;
+  color: var(--foreground);
+  scrollbar-width: thin;
+}
+.dashboard-left-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 2px 2px 10px;
+  border-bottom: 1px solid var(--border);
+}
+.dashboard-left-section {
+  min-width: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.dashboard-left-section:first-of-type { padding-top: 0; border-top: 0; }
+.dashboard-sheet-list { display: grid; gap: 3px; }
+.dashboard-sheet-tab {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 34px;
+  gap: 3px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--muted-foreground);
+}
+.dashboard-sheet-tab:hover { background: var(--secondary); color: var(--foreground); }
+.dashboard-sheet-tab-active {
+  border-color: color-mix(in srgb, var(--brand) 28%, var(--border));
+  background: var(--brand-soft);
+  color: var(--foreground);
+}
+.dashboard-layout-option {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 6px;
+  padding: 7px 2px;
+  color: var(--muted-foreground);
+  font-size: 10px;
+  font-weight: 600;
+}
+.dashboard-layout-option:hover { color: var(--foreground); }
+.dashboard-layout-option-active { background: var(--card); color: var(--brand); box-shadow: 0 1px 3px rgb(15 23 42 / 10%); }
+.dashboard-left-sidebar .dashboard-slicers { padding: 8px 0; }
+.dashboard-left-sidebar .dashboard-slicers > p { color: var(--muted-foreground); }
+.dashboard-left-sidebar .dashboard-slicers .text-white { color: var(--foreground); }
+.dashboard-left-sidebar .dashboard-filter-details summary::-webkit-details-marker { display: none; }
+.dashboard-data-source { margin-top: auto; }
+.dashboard-right-sidebar {
+  position: sticky;
+  top: 8px;
+  display: flex;
+  height: max-content;
+  min-width: 0;
+  flex-direction: column;
+  gap: 7px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  padding: 7px;
+}
+.dashboard-right-action {
+  display: flex;
+  width: 100%;
+  min-height: 54px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 2px;
+  font-size: 10px;
+  line-height: 1.15;
+}
+.dashboard-right-action > span { white-space: nowrap; }
+.dashboard-rainbow-picker {
+  position: relative;
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: conic-gradient(#ef4444, #f59e0b, #eab308, #22c55e, #06b6d4, #3b82f6, #8b5cf6, #ef4444);
+  color: white;
+  cursor: pointer;
+}
+.dashboard-rainbow-picker input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  opacity: 0;
+}
+.dashboard-rainbow-picker svg { filter: drop-shadow(0 1px 1px rgb(0 0 0 / 45%)); pointer-events: none; }
+.dashboard-theme-swatch {
+  position: relative;
+  display: block;
+  width: 25px;
+  height: 25px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.dashboard-theme-swatch input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.dashboard-theme-swatch span { display: block; width: 100%; height: 100%; pointer-events: none; }
+
+@media (max-width: 1023px) {
+  .dashboard-workspace { grid-template-columns: minmax(0, 1fr) 60px; }
+  .dashboard-left-sidebar { grid-column: 1; grid-row: 1; height: auto; max-height: 260px; }
+  .dashboard-main { grid-column: 1; grid-row: 2; min-height: 65vh; }
+  .dashboard-right-sidebar { grid-column: 2; grid-row: 1 / span 2; position: sticky; top: 8px; }
+  .dashboard-right-action { min-height: 50px; }
+}
+@media (max-width: 639px) {
+  .dashboard-workspace { grid-template-columns: minmax(0, 1fr); padding: 8px; gap: 8px; }
+  .dashboard-left-sidebar { grid-column: 1; grid-row: 1; max-height: none; overflow: visible; }
+  .dashboard-main { grid-column: 1; grid-row: 2; min-height: 65vh; }
+  .dashboard-right-sidebar { grid-column: 1; grid-row: 3; position: static; flex-direction: row; flex-wrap: wrap; justify-content: stretch; }
+  .dashboard-right-action { min-width: 58px; min-height: 48px; flex: 1; }
+}
+
+/* Keep every layout inside the one-screen workspace; long canvases scroll internally. */
+.dashboard-workspace[data-fit][data-layout-mode="freeform"] {
+  height: calc(100dvh - 4rem);
+  min-height: 0;
+  overflow: hidden;
+}
+.dashboard-workspace[data-fit][data-layout-mode="freeform"] .dashboard-main {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+.dashboard-workspace[data-fit][data-layout-mode="freeform"] .dashboard-fit-content {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.dashboard-workspace[data-fit][data-layout-mode="freeform"] .dashboard-visual-grid,
+.dashboard-workspace[data-fit][data-layout-mode="freeform"] .freeform-workspace {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow: auto;
+}
+.dashboard-workspace[data-fit][data-layout-mode="freeform"] .freeform-workspace > div.relative {
+  flex: 0 0 auto;
+}
+
+
+/* Excel-style dashboard tabs sit along the bottom edge of the workspace. */
+.dashboard-workspace { grid-template-rows: minmax(0, 1fr) 40px; }
+.dashboard-sheetbar {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding: 3px 4px 0;
+  background: var(--background);
+}
+.dashboard-sheetbar-tabs {
+  display: flex;
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+  align-items: flex-end;
+  gap: 3px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.dashboard-sheetbar-tab {
+  display: flex;
+  height: 31px;
+  min-width: 0;
+  max-width: 230px;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+  background: color-mix(in srgb, var(--card) 72%, var(--background));
+  color: var(--muted-foreground);
+}
+.dashboard-sheetbar-tab:hover { background: var(--card); color: var(--foreground); }
+.dashboard-sheetbar-tab-active {
+  border-color: color-mix(in srgb, var(--brand) 38%, var(--border));
+  background: var(--card);
+  color: var(--foreground);
+  box-shadow: inset 0 2px 0 var(--brand);
+}
+.dashboard-sheetbar-tab-active > button[role="tab"] { color: var(--brand); }
+.dashboard-sheetbar-add {
+  height: 30px;
+  flex: 0 0 auto;
+  gap: 5px;
+  font-size: 11px;
+}
+.dashboard-workspace[data-fit][data-layout-mode="freeform"] .dashboard-sheetbar { grid-row: 2; }
+@media (max-width: 1023px) {
+  .dashboard-workspace { grid-template-rows: auto minmax(0, 1fr) 40px; }
+  .dashboard-left-sidebar { grid-column: 1; grid-row: 1; }
+  .dashboard-main { grid-column: 1; grid-row: 2; }
+  .dashboard-right-sidebar { grid-column: 2; grid-row: 1 / span 2; }
+  .dashboard-sheetbar { grid-column: 1 / -1; grid-row: 3; }
+}
+@media (max-width: 639px) {
+  .dashboard-workspace { grid-template-rows: auto minmax(65vh, auto) auto 40px; }
+  .dashboard-left-sidebar { grid-column: 1; grid-row: 1; }
+  .dashboard-main { grid-column: 1; grid-row: 2; }
+  .dashboard-right-sidebar { grid-column: 1; grid-row: 3; }
+  .dashboard-sheetbar { grid-column: 1; grid-row: 4; }
+}
+
+
+/* The editor rails and Excel tabs are excluded from captures; collapse their grid tracks too. */
+.dashboard-workspace[data-exporting="true"] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.dashboard-workspace[data-exporting="true"] .dashboard-main {
+  grid-column: 1;
+  grid-row: 1;
+}

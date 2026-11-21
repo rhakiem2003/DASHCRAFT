@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { Info, LayoutDashboard, LineChart } from 'lucide-react'
@@ -7,33 +8,48 @@ import { EmptyState } from '@/components/common/EmptyState'
 import { LoadingState } from '@/components/common/LoadingState'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Button } from '@/components/ui/button'
-import { DashboardHeader } from '../components/DashboardHeader'
+import { DashboardActionSidebar } from '../components/DashboardActionSidebar'
 import { DashboardVisualGrid } from '../components/DashboardVisualGrid'
 import { WidgetEditorPanel } from '../components/WidgetEditorPanel'
 import { WidgetCodeDialog } from '../components/WidgetCodeDialog'
 import { TimelineSlicer } from '../components/TimelineSlicer'
 import { ExcelVbaExportDialog } from '../components/ExcelVbaExportDialog'
 import { DashboardWorkspaceSidebar } from '../components/DashboardWorkspaceSidebar'
+import { DashboardSheetBar } from '../components/DashboardSheetBar'
 import { canvasBackgroundTone, makeCanvasBackgroundStyle, makeDashboardThemeStyle, readDashboardThemeColors, type DashboardThemeColors } from '@/services/dashboard-theme.service'
 import { useDashboardExport } from '../hooks/useDashboardExport'
 import { useDashboardWorkspace } from '../hooks/useDashboardWorkspace'
 import { useDashboardStore } from '@/state/dashboard-store'
 import { useMediaQuery } from '@/lib/use-media-query'
 import { applyBentoPreset } from '@/services/bento.service'
-import { applyTilesToWidgets } from '@/features/bento-builder/bento-builder.service'
 import { ensureFreeformPositions } from '@/services/freeform-layout.service'
 import { saveWorkspace } from '@/db/persistence.service'
-import type { BentoLayoutDoc } from '@/domain/bento-builder.types'
 import { isAutoChartReason } from '@/services/recommendation.service'
 import type { BentoPresetId, BentoSpan, DashboardWidget } from '@/domain/dashboard.types'
 import { isDefaultRowCountKpi } from '@/state/dashboard-widgets'
+import { db } from '@/db/database'
 
 export function DashboardBuilderPage() {
   const workspace = useDashboardWorkspace()
   const store = useDashboardStore()
   const navigate = useNavigate()
-  const wideScreen = useMediaQuery('(min-width: 640px)')
+  const wideScreen = useMediaQuery('(min-width: 1024px)')
   const { dashboardId = '' } = useParams<{ dashboardId: string }>()
+  const storedDashboardTabs = useLiveQuery(
+    () => db.dashboards.where('datasetId').equals(workspace.dataset?.id ?? '').toArray(),
+    [workspace.dataset?.id],
+  )
+  const dashboardTabs = useMemo(() => {
+    const items = new Map<string, { id: string; name: string; createdAt: string }>()
+    for (const item of storedDashboardTabs ?? []) items.set(item.id, { id: item.id, name: item.name, createdAt: item.createdAt })
+    for (const item of store.dashboards.filter((entry) => entry.datasetId === workspace.dataset?.id)) {
+      items.set(item.id, { id: item.id, name: item.name, createdAt: item.createdAt })
+    }
+    if (workspace.dashboard && !items.has(workspace.dashboard.id)) {
+      items.set(workspace.dashboard.id, { id: workspace.dashboard.id, name: workspace.dashboard.name, createdAt: workspace.dashboard.createdAt })
+    }
+    return [...items.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+  }, [storedDashboardTabs, store.dashboards, workspace.dataset?.id, workspace.dashboard])
   const exportRef = useRef<HTMLDivElement>(null)
   const [theme, setTheme] = useState(() => {
     if (typeof window === 'undefined') return 'blue'
@@ -167,6 +183,7 @@ export function DashboardBuilderPage() {
   const canvasTone = canvasBackgroundTone(dashboard.background)
   const layoutMode = dashboard.layout?.mode ?? 'freeform'
   const bentoPreset: BentoPresetId = dashboard.layout?.preset ?? 'default'
+  const editMode = layoutMode === 'flow' ? flowEditMode : layoutMode === 'bento' ? bentoEditMode : freeformEditMode
   const dateFilters = workspace.filters.filter((filter) => filter.kind === 'dateRange')
   const timelineActive = dateFilters.some((filter) => {
     const range = workspace.filterState.dateRanges[filter.fieldId]
@@ -191,11 +208,16 @@ export function DashboardBuilderPage() {
     }
   }
 
+  function handleEditModeChange(editing: boolean) {
+    if (layoutMode === 'flow') setFlowEditMode(editing)
+    else if (layoutMode === 'bento') setBentoEditMode(editing)
+    else setFreeformEditMode(editing)
+  }
+
   function handleCreateDashboard() {
     const created = store.createDashboard(dataset)
-    toast.success('Dashboard dibuat', {
-      description: 'KPI dan grafik awal sudah disiapkan dari data yang sama.',
-    })
+    store.applyDashboardRename(created.id, `Dashboard ${dashboardTabs.length + 1}`)
+    toast.success('Dashboard baru dibuat', { description: 'Dashboard baru ditambahkan sebagai tab pada data ini.' })
     navigate(`/builder/${created.id}`)
   }
 
@@ -204,30 +226,8 @@ export function DashboardBuilderPage() {
     workspace.setWidgets(applyBentoPreset(workspace.orderedWidgets, preset))
   }
 
-  function handleBentoReset() {
-    workspace.setLayout({ mode: 'bento', preset: 'default' })
-    workspace.setWidgets(applyBentoPreset(workspace.orderedWidgets, 'default'))
-  }
-
   function handleBentoSpanChange(widget: DashboardWidget, span: BentoSpan) {
     workspace.updateWidget({ ...widget, span })
-  }
-
-  async function handleApplySavedLayout(layout: BentoLayoutDoc) {
-    try {
-      const widgets = applyTilesToWidgets(layout.tiles, workspace.orderedWidgets)
-      const next = {
-        ...dashboard,
-        widgets,
-        layout: { mode: 'bento' as const, preset: 'default' as const, pinned: true, savedLayoutId: layout.id },
-      }
-      const saved = await saveWorkspace({ dataset, dashboard: next, filterState: workspace.filterState })
-      store.loadWorkspace(dataset, saved, workspace.filterState)
-      setBentoEditMode(false)
-      toast.success(`Layout "${layout.name}" diterapkan`)
-    } catch {
-      toast.error('Gagal menerapkan layout tersimpan.')
-    }
   }
 
   return (
@@ -235,23 +235,21 @@ export function DashboardBuilderPage() {
       <div ref={exportRef} className="dashboard-workspace" data-theme={theme} data-layout-mode={layoutMode} data-canvas-tone={canvasTone === 'light' ? undefined : canvasTone} style={customThemeStyle}>
         <DashboardWorkspaceSidebar
           dataset={dataset}
-          dashboardName={dashboard.name}
-          rowCount={dataset.rowCount}
-          widgetCount={dashboard.widgets.length}
-          filteredRowCount={workspace.filteredRows.length}
-          hasActiveFilters={workspace.activeFilterCount > 0}
-          onRename={(name) => void workspace.renameDashboard(name)}
+          layoutMode={layoutMode}
+          onLayoutModeChange={handleLayoutModeChange}
+          bentoPreset={bentoPreset}
+          onPresetChange={handleBentoPresetChange}
+          editMode={editMode}
+          onEditModeChange={handleEditModeChange}
+          timelineAvailable={dateFilters.length > 0}
+          timelineOpen={timelineOpen}
+          timelineActive={timelineActive}
+          onTimelineToggle={() => setTimelineOpen((open) => !open)}
           filters={workspace.filters}
           filterState={workspace.filterState}
           onFilterChange={workspace.updateFilters}
           onResetFilters={workspace.resetFilters}
           onAddFilter={workspace.addFilter}
-          theme={theme}
-          onThemeChange={setTheme}
-          themeColors={themeColors}
-          onThemeColorsChange={setThemeColors}
-          background={dashboard.background}
-          onBackgroundChange={workspace.setBackground}
           kpiCount={workspace.kpiWidgets.length}
           chartCount={workspace.chartWidgets.length}
           existingCharts={workspace.chartWidgets}
@@ -260,43 +258,10 @@ export function DashboardBuilderPage() {
           onAddSuggestedChart={workspace.addSuggestedChart}
         />
         <div className="dashboard-main" style={canvasBackgroundStyle}>
-        <DashboardHeader
-          dashboardName={dashboard.name}
-          dashboardId={dashboard.id}
-          datasetId={dataset.id}
-          rowCount={dataset.rowCount}
-          widgetCount={dashboard.widgets.length}
-          filteredRowCount={workspace.filteredRows.length}
-          hasActiveFilters={workspace.activeFilterCount > 0}
-          isDirty={workspace.isDirty}
-          isPersisted={workspace.isPersisted}
-          isSaving={workspace.saving}
-          onSave={() => void workspace.saveDashboard()}
-          exportBusy={exportState.busy}
-          canExportImage={exportState.canExportImage}
-          canExportCsv={exportState.canExportCsv}
-          canExportXlsx={exportState.canExportXlsx}
-          canExportPowerBi={exportState.canExportPowerBi}
-          onExport={(format, pdfLayout) => void exportState.exportAs(format, pdfLayout)}
-          layoutMode={layoutMode}
-          onLayoutModeChange={handleLayoutModeChange}
-          freeformEditMode={freeformEditMode}
-          onFreeformEditModeChange={setFreeformEditMode}
-          flowEditMode={flowEditMode}
-          onFlowEditModeChange={setFlowEditMode}
-          bentoPreset={bentoPreset}
-          onPresetChange={handleBentoPresetChange}
-          onBentoReset={handleBentoReset}
-          bentoEditMode={bentoEditMode}
-          onBentoEditModeChange={setBentoEditMode}
-          activeSavedLayoutId={dashboard.layout?.savedLayoutId}
-          onApplySavedLayout={(layout) => void handleApplySavedLayout(layout)}
-          onCreateDashboard={handleCreateDashboard}
-          timelineAvailable={dateFilters.length > 0}
-          timelineOpen={timelineOpen}
-          timelineActive={timelineActive}
-          onTimelineToggle={() => setTimelineOpen((open) => !open)}
-        />
+        <div className="export-only px-4 pb-2 pt-4">
+          <h1 className="truncate text-xl font-semibold tracking-tight">{dashboard.name}</h1>
+          <p className="mt-0.5 text-xs text-muted-foreground">{dataset.rowCount} baris · {dashboard.widgets.length} visual</p>
+        </div>
 
         {timelineOpen && dateFilters.map((filter) => (
           <TimelineSlicer key={filter.id} filter={filter} rows={dataset.rows} state={workspace.filterState} onChange={workspace.updateFilters} />
@@ -352,6 +317,31 @@ export function DashboardBuilderPage() {
         )}
         </div>
         </div>
+        <DashboardActionSidebar
+          dashboardId={dashboard.id}
+          isDirty={workspace.isDirty}
+          isSaving={workspace.saving}
+          onSave={() => void workspace.saveDashboard()}
+          exportBusy={exportState.busy}
+          canExportImage={exportState.canExportImage}
+          canExportCsv={exportState.canExportCsv}
+          canExportXlsx={exportState.canExportXlsx}
+          canExportPowerBi={exportState.canExportPowerBi}
+          onExport={(format, pdfLayout) => void exportState.exportAs(format, pdfLayout)}
+          theme={theme}
+          onThemeChange={setTheme}
+          themeColors={themeColors}
+          onThemeColorsChange={setThemeColors}
+          background={dashboard.background}
+          onBackgroundChange={workspace.setBackground}
+        />
+        <DashboardSheetBar
+          tabs={dashboardTabs}
+          activeId={dashboard.id}
+          onSelect={(id) => navigate('/builder/' + id)}
+          onRename={(id, name) => { if (id === dashboard.id) void workspace.renameDashboard(name) }}
+          onCreate={handleCreateDashboard}
+        />
       </div>
 
       {editingWidget ? (

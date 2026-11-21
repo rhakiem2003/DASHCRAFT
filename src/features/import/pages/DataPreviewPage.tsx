@@ -37,6 +37,8 @@ export function DataPreviewPage() {
     updateColumnDisplayName,
     createDashboard,
     createDashboardWith,
+    dashboards,
+    applyDashboardRename,
   } = useDashboardStore()
 
   const { dataset, status } = useStoredDataset(datasetId)
@@ -71,7 +73,9 @@ export function DataPreviewPage() {
   }
 
   const handleCreateDashboard = (selectedChartIndexes: number[]) => {
+    const nextNumber = dashboards.filter((item) => item.datasetId === dataset.id).length + 1
     const dashboard = createDashboard(dataset, selectedChartIndexes)
+    applyDashboardRename(dashboard.id, `Dashboard ${nextNumber}`)
     toast.success('Dashboard dibuat', {
       description: `${dashboard.widgets.length} visual disiapkan dari rekomendasi data Anda.`,
     })
@@ -79,7 +83,9 @@ export function DataPreviewPage() {
   }
 
   const handleAiCreated = (dashboard: Dashboard, skipped: number) => {
+    const nextNumber = dashboards.filter((item) => item.datasetId === dataset.id).length + 1
     createDashboardWith(dashboard)
+    applyDashboardRename(dashboard.id, `Dashboard ${nextNumber}`)
     toast.success('Dashboard AI dibuat', {
       description: skipped > 0
         ? `${dashboard.widgets.length} widget diterapkan (${skipped} usulan AI dilewati karena tidak valid).`
