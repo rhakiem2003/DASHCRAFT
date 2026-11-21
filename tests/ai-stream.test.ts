@@ -210,7 +210,7 @@ describe('konfigurasi request untuk Gemini 3.x', () => {
       await generateDashboardPlan({ dataset, apiKey: 'test', description: '' })
       expect(bodies[0]).toContain('"thinkingLevel":"low"')
       expect(bodies[0]).not.toContain('thinkingBudget')
-      expect(bodies[0]).toContain('"maxOutputTokens":8000')
+      expect(bodies[0]).toContain('"maxOutputTokens":6000')
     } finally {
       globalThis.fetch = original
     }
@@ -227,7 +227,7 @@ describe('konfigurasi request untuk Gemini 3.x', () => {
     }
   })
 
-  it('advisor memakai thinkingLevel low dan budget token di atas thinking bawaan', async () => {
+  it('advisor memakai budget token ringkas tanpa thinkingConfig', async () => {
     const dataset = await miniDataset()
     const { dashboard } = buildDashboardFromPlan({ name: 'Uji', widgets: [{ kind: 'kpi', title: 'Total', metric: 'sum', fieldId: 'col_1', numberFormat: 'default' }] }, dataset)
     const bodies: string[] = []
@@ -239,9 +239,8 @@ describe('konfigurasi request untuk Gemini 3.x', () => {
     try {
       const advice = await requestAiDashboardAdvice(dataset, dashboard, 'test')
       expect(advice).toContain('Insight')
-      expect(bodies[0]).toContain('"thinkingLevel":"low"')
-      expect(bodies[0]).not.toContain('thinkingBudget')
-      expect(bodies[0]).toContain('"maxOutputTokens":2000')
+      expect(bodies[0]).not.toContain('thinkingConfig')
+      expect(bodies[0]).toContain('"maxOutputTokens":900')
     } finally {
       globalThis.fetch = original
     }
