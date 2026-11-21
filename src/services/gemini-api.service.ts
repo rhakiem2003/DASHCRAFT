@@ -13,8 +13,14 @@ export class GeminiHttpError extends Error {
   }
 }
 
-export function isRetryableGeminiStatus(status: number): boolean {
-  return status === 500 || status === 502 || status === 503 || status === 504
+export function isRetryableGeminiStatus(status: number, detail = ''): boolean {
+  if (status === 500 || status === 502 || status === 503 || status === 504) return true
+  if (status !== 429) return false
+
+  const normalized = detail.toLowerCase()
+  const hardQuota = /quota_exceeded|daily quota|spend cap|prepay|billing|out of credits/.test(normalized)
+  const rateLimit = /rate_limit_exceeded|too_many_requests|per.?minute|per.?second|\brpm\b|\btpm\b|throttl|rate limit/.test(normalized)
+  return rateLimit && !hardQuota
 }
 
 export function explainGeminiHttpError(status: number, detail: string): string {
@@ -31,8 +37,11 @@ export function explainGeminiHttpError(status: number, detail: string): string {
   if (status === 404) {
     return 'Model Gemini tidak ditemukan atau belum tersedia untuk project ini (HTTP 404). Periksa nama model dan akses API.'
   }
+  if (status === 429 && isRetryableGeminiStatus(status, detail)) {
+    return 'Batas laju permintaan Gemini tercapai (HTTP 429). Tunggu sebentar; aplikasi sudah mencoba ulang satu kali. Periksa RPM/TPM bila berulang.'
+  }
   if (status === 429) {
-    return 'Kuota atau batas permintaan Gemini tercapai (HTTP 429). Periksa RPM, TPM, RPD, serta billing project di Google AI Studio.'
+    return 'Kuota atau batas pemakaian Gemini habis (HTTP 429). Periksa RPD, saldo, spend cap, dan billing project di Google AI Studio.'
   }
   if (status === 503 || status === 502 || status === 504) {
     return 'Layanan Gemini sedang sibuk atau tidak tersedia sementara (HTTP ' + status + '). Coba lagi beberapa saat.'
