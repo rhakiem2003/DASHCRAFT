@@ -5,68 +5,100 @@ function formatNumber(value: number): string {
   return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 }).format(value)
 }
 
-function numericSummary(dataset: Dataset, column: DatasetColumn): string | undefined {
-  let count = 0
-  let total = 0
-  for (const row of dataset.rows) {
-    const value = toNumber(row[column.id])
-    if (value === null) continue
-    count += 1
-    total += value
-  }
-  if (count === 0) return undefined
-  return `${column.displayName}: total ${formatNumber(total)}, rata-rata ${formatNumber(total / count)} dari ${formatNumber(count)} nilai.`
-}
-
-function categorySummary(dataset: Dataset, column: DatasetColumn, measure?: DatasetColumn): string | undefined {
-  const maxCategories = 100
-  const totals = new Map<string, number>()
-  for (const row of dataset.rows) {
-    const label = getCategoryLabel(row[column.id])
-    if (!label || label.length > 80) continue
-    // Protect the render path even if the column profiler's distinct count is stale.
-    if (!totals.has(label) && totals.size >= maxCategories) return undefined
-    totals.set(label, (totals.get(label) ?? 0) + (measure ? toNumber(row[measure.id]) ?? 0 : 1))
-  }
-  const top = [...totals].sort((a, b) => b[1] - a[1])[0]
-  return top ? column.displayName + ' tertinggi: ' + top[0] + ' (' + formatNumber(top[1]) + (measure ? ' ' + measure.displayName : ' baris') + ').' : undefined
-}
-
 export function buildAutoInsights(dataset: Dataset): string[] {
   const insights: string[] = []
-  const cellCount = Math.max(1, dataset.rows.length * dataset.columns.length)
+  const rowCount = dataset.rows.length
+  const cellCount = Math.max(1, rowCount * dataset.columns.length)
   const emptyCount = dataset.columns.reduce((sum, column) => sum + column.nullCount, 0)
   const mismatchCount = dataset.columns.reduce((sum, column) => sum + column.typeMismatchCount, 0)
-  if (emptyCount > 0) insights.push(`${formatNumber((emptyCount / cellCount) * 100)}% sel kosong (${formatNumber(emptyCount)} dari ${formatNumber(cellCount)} sel). Periksa kolom dengan nilai kosong sebelum membandingkan total.`)
-  else insights.push('Tidak ditemukan sel kosong berdasarkan profil kolom.')
-
-  if (mismatchCount > 0) insights.push(`${formatNumber(mismatchCount)} nilai tidak cocok dengan tipe kolom saat ini. Tinjau badge peringatan sebelum memakai kolom tersebut sebagai angka atau tanggal.`)
 
   const measure = dataset.columns.find((column) => column.type === 'number')
-  if (measure) {
-    const numericInsight = numericSummary(dataset, measure)
-    if (numericInsight) insights.push(numericInsight)
-  }
-
-  const dimension = dataset.columns.find((column) => (column.type === 'text' || column.type === 'boolean') && column.distinctCount >= 2 && column.distinctCount <= 100)
-  if (dimension) {
-    const insight = categorySummary(dataset, dimension, measure)
-    if (insight) insights.push(insight)
-  }
-
+  const dimension = dataset.columns.find((column) =>
+    (column.type === 'text' || column.type === 'boolean') &&
+    column.distinctCount >= 2 &&
+    column.distinctCount <= 100,
+  )
   const dateColumn = dataset.columns.find((column) => column.type === 'date')
-  if (dateColumn) {
-    let dateMin: Date | null = null
-    let dateMax: Date | null = null
-    for (const row of dataset.rows) {
+
+  let numericCount = 0
+  let numericTotal = 0
+  let dateMin: Date | null = null
+  let dateMax: Date | null = null
+  const categoryTotals = new Map<string, number>()
+  let categoryOverflow = false
+
+  // One pass over rows replaces three independent map/filter/sort pipelines.
+  for (const row of dataset.rows) {
+    if (measure) {
+      const value = toNumber(row[measure.id])
+      if (value !== null) {
+        numericCount += 1
+        numericTotal += value
+      }
+    }
+
+    if (dimension && !categoryOverflow) {
+      const label = getCategoryLabel(row[dimension.id])
+      if (label && label.length <= 80) {
+        if (!categoryTotals.has(label) && categoryTotals.size >= 100) {
+          categoryTotals.clear()
+          categoryOverflow = true
+        } else {
+          categoryTotals.set(label, (categoryTotals.get(label) ?? 0) + (measure ? toNumber(row[measure.id]) ?? 0 : 1))
+        }
+      }
+    }
+
+    if (dateColumn) {
       const date = toDate(row[dateColumn.id])
-      if (!date) continue
-      if (!dateMin || date < dateMin) dateMin = date
-      if (!dateMax || date > dateMax) dateMax = date
+      if (date) {
+        if (!dateMin || date < dateMin) dateMin = date
+        if (!dateMax || date > dateMax) dateMax = date
+      }
     }
-    if (dateMin && dateMax) {
-      insights.push(`Rentang ${dateColumn.displayName}: ${dateMin.toLocaleDateString('id-ID')} hingga ${dateMax.toLocaleDateString('id-ID')}; grafik garis bulanan cocok untuk meninjau tren.`)
+  }
+
+  if (emptyCount > 0) {
+    insights.push(
+      formatNumber((emptyCount / cellCount) * 100) +
+      '% sel kosong (' + formatNumber(emptyCount) + ' dari ' + formatNumber(cellCount) +
+      ' sel). Periksa kolom dengan nilai kosong sebelum membandingkan total.',
+    )
+  } else {
+    insights.push('Tidak ditemukan sel kosong berdasarkan profil kolom.')
+  }
+
+  if (mismatchCount > 0) {
+    insights.push(
+      formatNumber(mismatchCount) +
+      ' nilai tidak cocok dengan tipe kolom saat ini. Tinjau badge peringatan sebelum memakai kolom tersebut sebagai angka atau tanggal.',
+    )
+  }
+
+  if (measure && numericCount > 0) {
+    insights.push(
+      measure.displayName + ': total ' + formatNumber(numericTotal) +
+      ', rata-rata ' + formatNumber(numericTotal / numericCount) +
+      ' dari ' + formatNumber(numericCount) + ' nilai.',
+    )
+  }
+
+  if (dimension && !categoryOverflow && categoryTotals.size > 0) {
+    const top = [...categoryTotals].sort((a, b) => b[1] - a[1])[0]
+    if (top) {
+      insights.push(
+        dimension.displayName + ' tertinggi: ' + top[0] + ' (' +
+        formatNumber(top[1]) + (measure ? ' ' + measure.displayName : ' baris') + ').',
+      )
     }
+  }
+
+  if (dateColumn && dateMin && dateMax) {
+    insights.push(
+      'Rentang ' + dateColumn.displayName + ': ' +
+      dateMin.toLocaleDateString('id-ID') + ' hingga ' + dateMax.toLocaleDateString('id-ID') +
+      '; grafik garis bulanan cocok untuk meninjau tren.',
+    )
   }
 
   return insights.slice(0, 5)
