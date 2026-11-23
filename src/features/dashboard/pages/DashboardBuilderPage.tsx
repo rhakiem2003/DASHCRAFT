@@ -72,13 +72,15 @@ export function DashboardBuilderPage() {
     filteredRows: workspace.filteredRows,
     targetRef: exportRef,
   })
-  const fit = false
-  const stacked = fit && (!wideScreen || exportState.activePdfLayout === 'mobile')
+  // Desktop dashboards fit the available viewport. Smaller screens keep a scrollable reading layout.
+  const fit = wideScreen
+  const stacked = fit && exportState.activePdfLayout === 'mobile'
 
   useEffect(() => {
     const node = exportRef.current
     if (!node) return
-    node.dataset.fit = 'screen'
+    if (wideScreen) node.dataset.fit = 'screen'
+    else delete node.dataset.fit
   }, [wideScreen, workspace.hydrationStatus])
 
   useEffect(() => {
@@ -244,7 +246,7 @@ export function DashboardBuilderPage() {
   }
 
   return (
-    <PageContainer wide className="dashboard-builder-page">
+    <PageContainer wide className={wideScreen ? "dashboard-builder-page" : "dashboard-builder-page dashboard-builder-page-scroll"}>
       <DashboardWorkspaceSidebar
         dataset={dataset}
         dashboardName={dashboard.name}
@@ -350,6 +352,7 @@ export function DashboardBuilderPage() {
             onUpdateWidget={workspace.updateWidget}
             onSave={() => workspace.saveDashboard()}
             fit={fit}
+            mobileStacked={!wideScreen}
             stacked={stacked}
             compact={exportState.busy === 'pdf'}
             showGrid={showGrid}

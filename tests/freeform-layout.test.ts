@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DashboardWidget, FreeformPos } from '@/domain/dashboard.types'
-import { ensureFreeformPositions, findFreeformAlignment, getFreeformCanvasHeight, snapFreeformToGrid } from '@/services/freeform-layout.service'
+import { ensureFreeformPositions, findFreeformAlignment, getFreeformCanvasHeight, snapFreeformToGrid, stackFreeformWidgetsForMobile } from '@/services/freeform-layout.service'
 
 function kpi(id: string, freeformPos?: FreeformPos): DashboardWidget {
   return {
@@ -52,6 +52,27 @@ describe('freeform-layout.service', () => {
     const result = ensureFreeformPositions([first, second])
     expect(result[0].freeformPos).toEqual(first.freeformPos)
     expect(result[1].freeformPos).toEqual(second.freeformPos)
+  })
+
+  it('stacks mobile view cards at readable widths without changing saved Freeform positions', () => {
+    const saved = [
+      kpi('kpi-1', { x: 400, y: 20, w: 460, h: 140 }),
+      chart('chart-1', { x: 20, y: 20, w: 360, h: 280 }),
+      chart('chart-2', { x: 880, y: 20, w: 300, h: 340 }),
+    ]
+    const mobile = stackFreeformWidgetsForMobile(saved)
+
+    expect(mobile.map((widget) => widget.id)).toEqual(saved.map((widget) => widget.id))
+    expect(mobile.map((widget) => widget.freeformPos)).toEqual([
+      { x: 20, y: 20, w: 1160, h: 112 },
+      { x: 20, y: 152, w: 1160, h: 280 },
+      { x: 20, y: 452, w: 1160, h: 280 },
+    ])
+    expect(saved.map((widget) => widget.freeformPos)).toEqual([
+      { x: 400, y: 20, w: 460, h: 140 },
+      { x: 20, y: 20, w: 360, h: 280 },
+      { x: 880, y: 20, w: 300, h: 340 },
+    ])
   })
 
   it('finds nearby vertical and horizontal alignment guides', () => {

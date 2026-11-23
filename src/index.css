@@ -1174,6 +1174,9 @@
   flex-direction: column;
   overflow: hidden;
 }
+/* Keep the editor canvas scrollable when layout editing is enabled. */
+.dashboard-builder-page .freeform-workspace-editing { overflow: auto; }
+.dashboard-builder-page .freeform-workspace-editing > div.relative { flex: 0 0 auto; }
 .dashboard-builder-page .freeform-workspace > div.relative {
   height: 100%;
   min-height: 0;
@@ -1287,4 +1290,53 @@
   background: #172033;
   padding: 8px 10px;
   box-shadow: 0 5px 16px rgb(15 23 42 / 12%);
+}
+
+
+/* Narrow dashboards are a readable vertical feed; desktop keeps the one-screen canvas. */
+.dashboard-builder-page-scroll {
+  display: flex;
+  height: auto;
+  min-height: calc(100dvh - 4rem);
+  max-height: none;
+  flex-direction: column;
+  overflow: visible;
+}
+.dashboard-builder-page-scroll > .dashboard-workspace {
+  height: auto;
+  min-height: calc(100dvh - 4rem);
+  max-height: none;
+  flex: 0 0 auto;
+  grid-template-rows: auto 40px;
+  overflow: visible;
+}
+.dashboard-builder-page-scroll .dashboard-main {
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+}
+.dashboard-builder-page-scroll .dashboard-fit-content {
+  display: block;
+  min-height: 0;
+  flex: none;
+  overflow: visible;
+}
+.dashboard-builder-page-scroll .freeform-workspace {
+  height: auto;
+  min-height: 0;
+  flex: none;
+  overflow: visible;
+}
+.dashboard-builder-page-scroll .freeform-workspace > div.relative {
+  height: auto;
+  min-height: 0;
+  flex: 0 0 auto;
+  overflow: visible;
+}
+.dashboard-builder-page-scroll .freeform-workspace-editing {
+  overflow: visible;
+}
+.dashboard-builder-page-scroll .dashboard-sheetbar {
+  min-height: 40px;
+  flex: 0 0 40px;
 }

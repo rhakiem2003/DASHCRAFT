@@ -36,6 +36,7 @@ interface DashboardVisualGridProps {
   onBentoSpanChange?: (widget: DashboardWidget, span: BentoSpan) => void
   onSave: () => Promise<boolean>
   fit?: boolean
+  mobileStacked?: boolean
   stacked?: boolean
   compact?: boolean
   showGrid?: boolean
@@ -71,6 +72,7 @@ export const DashboardVisualGrid = forwardRef<any, DashboardVisualGridProps>((pr
     onBentoSpanChange,
     onSave,
     fit = false,
+    mobileStacked = false,
     stacked = false,
     compact = false,
     showGrid = true,
@@ -123,6 +125,7 @@ export const DashboardVisualGrid = forwardRef<any, DashboardVisualGridProps>((pr
         onWidgetsChange={onBentoWidgetsChange}
         onSave={onSave}
         fit={fit}
+        mobileStacked={mobileStacked}
         showGrid={showGrid}
         snapToGrid={snapToGrid}
       />

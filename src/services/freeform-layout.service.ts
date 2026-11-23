@@ -155,6 +155,40 @@ export function ensureFreeformPositions(widgets: DashboardWidget[]): DashboardWi
     : { ...widget, freeformPos: assigned.get(widget.id) })
 }
 
+/**
+ * Create a display-only single-column layout for narrow screens.
+ * Saved Freeform coordinates remain untouched; this is used only in view mode
+ * so charts keep a useful reading width instead of being squeezed into desktop
+ * columns. The desktop/editor arrangement is still the persisted source layout.
+ */
+export function stackFreeformWidgetsForMobile(widgets: DashboardWidget[]): DashboardWidget[] {
+  const canvasWidth = FREEFORM_CANVAS_WIDTH - CANVAS_GUTTER * 2
+  const mobileHeights = {
+    small: 240,
+    medium: 280,
+    large: 340,
+    wide: 320,
+    tall: 400,
+  } as const
+  let y = CANVAS_GUTTER
+
+  return widgets.map((widget) => {
+    const height = widget.kind === 'kpi'
+      ? 112
+      : widget.kind === 'textbox'
+        ? 180
+        : widget.kind === 'container'
+          ? 300
+          : mobileHeights[widget.layoutSize ?? 'medium']
+    const next = {
+      ...widget,
+      freeformPos: { x: CANVAS_GUTTER, y, w: canvasWidth, h: height },
+    } as DashboardWidget
+    y += height + WIDGET_GAP
+    return next
+  })
+}
+
 export function getFreeformCanvasHeight(widgets: DashboardWidget[], minHeight = 800): number {
   const contentBottom = widgets.reduce((max, widget) => {
     const pos = widget.freeformPos
