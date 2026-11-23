@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { FileSpreadsheet, Loader2, LockKeyhole, UploadCloud } from 'lucide-react'
+import { FileSpreadsheet, ImagePlus, Loader2, LockKeyhole } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -82,7 +82,7 @@ export function UploadDropzone({
           {isProcessing ? (
             <Loader2 className="size-5 animate-spin text-brand" />
           ) : (
-            <UploadCloud className="size-5 text-brand" />
+            <ImagePlus className="size-5 text-brand" />
           )}
         </div>
         <p className="mt-4 text-base font-semibold">

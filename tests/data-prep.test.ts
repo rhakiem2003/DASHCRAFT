@@ -5,6 +5,8 @@ import { profileColumns, withColumnType } from '@/services/data-profiler.service
 import {
   applyPrepFixes,
   autoClean,
+  createDuplicateResolution,
+  createMissingFillApplication,
   detectProblems,
   recommendedFix,
 } from '@/services/data-prep.service'
@@ -129,10 +131,14 @@ describe('duplicate row fix', () => {
     const problem = detectProblems(dataset).find((item) => item.code === 'duplicate-rows')
     expect(problem?.affectedCount).toBe(1)
 
-    const cleaned = applyRecommended(dataset, 'duplicate-rows:all')
+    const duplicateFix = problem?.fixes.find((fix) => fix.id === 'dedupe:all')
+    expect(duplicateFix?.recommended).toBe(false)
+    expect(duplicateFix?.confirmation?.variant).toBe('destructive')
+    const cleaned = applyPrepFixes(dataset, [{ problem: problem!, fix: duplicateFix! }])
     expect(cleaned.rowCount).toBe(2)
     expect(cleaned.rows).toHaveLength(2)
     expect(cleaned.rows[0]).toEqual({ col_0: 'Kopi', col_1: 10 })
+    expect(cleaned.prepAudit?.[0].actionLabel).toContain('salinan identik')
   })
 })
 
@@ -208,7 +214,7 @@ describe('type fixes', () => {
 })
 
 describe('nulls and auto clean', () => {
-  it('never drops blank rows automatically', () => {
+  it('never imputes or drops blank rows automatically', () => {
     const dataset = makeDataset([
       ['Kota', 'Terjual'],
       [null, 10],
@@ -216,10 +222,13 @@ describe('nulls and auto clean', () => {
     ])
     const nullProblem = detectProblems(dataset).find((item) => item.code === 'nulls')
     expect(nullProblem?.fixes.every((fix) => !fix.recommended)).toBe(true)
+    expect(nullProblem?.fixes.some((fix) => fix.id === 'flag-missing:col_0')).toBe(true)
+    expect(nullProblem?.fixes.some((fix) => fix.id === 'drop-nulls:col_0')).toBe(true)
 
     const result = autoClean(dataset)
     expect(result.appliedCount).toBe(0)
     expect(result.dataset.rowCount).toBe(2)
+    expect(result.dataset.rows[0].col_0).toBeNull()
   })
 
   it('applies all recommended fixes together and leaves manual ones alone', () => {
@@ -232,15 +241,18 @@ describe('nulls and auto clean', () => {
       [null, 3],
     ])
     const result = autoClean(dataset)
-    expect(result.appliedCount).toBe(3)
-    expect(result.dataset.rowCount).toBe(3)
+    expect(result.appliedCount).toBe(2)
+    expect(result.dataset.rowCount).toBe(5)
     expect(result.dataset.rows).toEqual([
       { col_0: 'Jakarta', col_1: 1 },
+      { col_0: 'Jakarta', col_1: 1 },
+      { col_0: 'Bandung', col_1: 2 },
       { col_0: 'Bandung', col_1: 2 },
       { col_0: null, col_1: 3 },
     ])
     const remaining = detectProblems(result.dataset)
-    expect(remaining.map((problem) => problem.code)).toEqual(['nulls'])
+    expect(remaining.some((problem) => problem.code === 'nulls')).toBe(true)
+    expect(remaining.some((problem) => problem.code === 'duplicate-rows')).toBe(true)
   })
 
   it('returns the same dataset when there is nothing to apply', () => {
@@ -249,5 +261,212 @@ describe('nulls and auto clean', () => {
       ['Kopi'],
     ])
     expect(applyPrepFixes(dataset, [])).toBe(dataset)
+  })
+})
+
+describe('professional missing-value handling', () => {
+  it('offers median imputation only for numeric columns with enough observed values', () => {
+    const dataset = makeDataset([
+      ['Nilai', 'ID'],
+      [10, 'A'],
+      [null, 'B'],
+      [100, 'C'],
+      [20, 'D'],
+    ])
+    const problem = detectProblems(dataset).find((item) => item.id === 'nulls:col_0')!
+    const fix = problem.fixes.find((item) => item.id === 'impute-median:col_0')!
+    expect(fix.recommended).toBe(false)
+    expect(fix.confirmation).toBeDefined()
+
+    const updated = applyPrepFixes(dataset, [{ problem, fix }])
+    expect(updated.rows.map((row) => row.col_0)).toEqual([10, 20, 100, 20])
+    expect(updated.columns[0].nullCount).toBe(0)
+    expect(updated.prepAudit).toHaveLength(1)
+  })
+
+  it('adds a missingness flag without overwriting the original blank', () => {
+    const dataset = makeDataset([
+      ['Kategori', 'ID'],
+      ['A', 'A'],
+      [null, 'B'],
+      ['B', 'C'],
+    ])
+    const problem = detectProblems(dataset).find((item) => item.id === 'nulls:col_0')!
+    const fix = problem.fixes.find((item) => item.id === 'flag-missing:col_0')!
+    const updated = applyPrepFixes(dataset, [{ problem, fix }])
+    const indicator = updated.columns.find((column) => column.id === 'missing_col_0')
+
+    expect(indicator?.type).toBe('boolean')
+    expect(updated.rows.map((row) => row.missing_col_0)).toEqual([false, true, false])
+    expect(updated.rows[1].col_0).toBeNull()
+  })
+
+  it('uses an explicit unknown category rather than guessing the mode', () => {
+    const dataset = makeDataset([
+      ['Kota', 'ID'],
+      ['Jakarta', 'A'],
+      [null, 'B'],
+      ['Jakarta', 'C'],
+      ['Bandung', 'D'],
+    ])
+    const problem = detectProblems(dataset).find((item) => item.id === 'nulls:col_0')!
+    const fix = problem.fixes.find((item) => item.id === 'impute-unknown:col_0')!
+    const updated = applyPrepFixes(dataset, [{ problem, fix }])
+    expect(updated.rows[1].col_0).toBe('Tidak diketahui')
+  })
+
+  it('does not offer statistical imputation when a whole column is empty', () => {
+    const dataset = makeDataset([
+      ['Nilai', 'ID'],
+      [null, 'A'],
+      [null, 'B'],
+      [null, 'C'],
+    ])
+    const problem = detectProblems(dataset).find((item) => item.id === 'nulls:col_0')!
+    expect(problem.fixes.some((fix) => fix.id.startsWith('impute-'))).toBe(false)
+    expect(problem.description).toContain('Seluruh kolom kosong')
+  })
+
+  it('requires confirmation before deleting incomplete rows', () => {
+    const dataset = makeDataset([
+      ['Nama', 'Nilai'],
+      ['A', 10],
+      [null, 20],
+      ['C', 30],
+    ])
+    const problem = detectProblems(dataset).find((item) => item.id === 'nulls:col_0')!
+    const fix = problem.fixes.find((item) => item.id === 'drop-nulls:col_0')!
+    expect(fix.recommended).toBe(false)
+    expect(fix.confirmation?.variant).toBe('destructive')
+  })
+})
+
+describe('strict opt-in missing-value fills', () => {
+  it('previews the chosen median and fills only selected blanks', () => {
+    const dataset = makeDataset([
+      ['Revenue', 'ID'],
+      [10, 'A'],
+      [null, 'B'],
+      [100, 'C'],
+      [20, 'D'],
+    ])
+    const columnId = dataset.columns.find((column) => column.displayName === 'Revenue')!.id
+    const application = createMissingFillApplication(dataset, columnId, 'median')
+    expect(application?.fix.recommended).toBe(false)
+    expect(application?.fix.label).toContain('20')
+    expect(application?.fix.preview?.[0].after).toBe('20')
+
+    const updated = applyPrepFixes(dataset, [application!])
+    const filled = updated.columns.find((column) => column.id === columnId)!
+    expect(filled.nullCount).toBe(0)
+    expect(updated.rows.find((row) => row.col_1 === 'B')?.[columnId]).toBe(20)
+    expect(updated.prepAudit?.at(-1)?.actionLabel).toContain('20')
+  })
+
+  it('rejects invalid custom numeric values instead of coercing them', () => {
+    const dataset = makeDataset([
+      ['Revenue', 'ID'],
+      [10, 'A'],
+      [null, 'B'],
+      [20, 'C'],
+      [30, 'D'],
+    ])
+    const columnId = dataset.columns.find((column) => column.displayName === 'Revenue')!.id
+    expect(createMissingFillApplication(dataset, columnId, 'custom', 'not-a-number')).toBeNull()
+  })
+
+  it('requires an explicit business value for missing dates and preserves the local date', () => {
+    const dataset = makeDataset([
+      ['Tanggal', 'ID'],
+      ['2024-01-01', 'A'],
+      [null, 'B'],
+      ['2024-01-03', 'C'],
+    ])
+    const columnId = dataset.columns.find((column) => column.displayName === 'Tanggal')!.id
+    const app = createMissingFillApplication(dataset, columnId, 'custom', '2024-01-31')
+    expect(app).not.toBeNull()
+    const updated = applyPrepFixes(dataset, [app!])
+    expect(updated.rows.find((row) => row.col_1 === 'B')?.[columnId]).toBe('2024-01-31')
+  })
+})
+
+describe('configured duplicate handling', () => {
+  it('marks duplicates by selected business keys without dropping conflicting rows', () => {
+    const dataset = makeDataset([
+      ['Transaction ID', 'Produk', 'Qty'],
+      ['TX-1', 'Kopi', 1],
+      ['TX-1', 'Teh', 2],
+      ['TX-2', 'Susu', 1],
+    ])
+    const keyId = dataset.columns.find((column) => column.displayName === 'Transaction ID')!.id
+    const resolution = createDuplicateResolution(dataset, [keyId], 'mark')
+    expect(resolution?.duplicateCount).toBe(1)
+    expect(resolution?.conflictingGroups).toBe(1)
+    const updated = applyPrepFixes(dataset, [{ problem: resolution!.problem, fix: resolution!.fix }])
+    const flag = updated.columns.find((column) => column.displayName === 'Duplikat?')
+    expect(flag?.type).toBe('boolean')
+    expect(updated.rowCount).toBe(3)
+    expect(updated.rows.map((row) => row[flag!.id])).toEqual([true, true, false])
+  })
+
+  it('deletes only additional records after an explicit keep-first choice', () => {
+    const dataset = makeDataset([
+      ['Code', 'Name'],
+      ['A', 'Alpha'],
+      ['A', 'Alpha'],
+      ['B', 'Beta'],
+    ])
+    const keyIds = dataset.columns.map((column) => column.id)
+    const resolution = createDuplicateResolution(dataset, keyIds, 'keep-first')
+    expect(resolution?.fix.confirmation?.variant).toBe('destructive')
+    const updated = applyPrepFixes(dataset, [{ problem: resolution!.problem, fix: resolution!.fix }])
+    expect(updated.rowCount).toBe(2)
+    expect(updated.rows[0]).toEqual({ col_0: 'A', col_1: 'Alpha' })
+  })
+
+  it('does not collapse records with missing business keys', () => {
+    const dataset = makeDataset([
+      ['Transaction ID', 'Produk'],
+      [null, 'Kopi'],
+      [null, 'Teh'],
+    ])
+    const keyId = dataset.columns.find((column) => column.displayName === 'Transaction ID')!.id
+    expect(createDuplicateResolution(dataset, [keyId], 'mark')).toBeNull()
+  })
+})
+
+describe('professional duplicate handling', () => {
+  it('does not auto-delete exact duplicate rows', () => {
+    const dataset = makeDataset([
+      ['Produk', 'Terjual'],
+      ['Kopi', 10],
+      ['Kopi', 10],
+    ])
+    const result = autoClean(dataset)
+    expect(result.appliedCount).toBe(0)
+    expect(result.dataset.rowCount).toBe(2)
+    expect(detectProblems(result.dataset).some((problem) => problem.code === 'duplicate-rows')).toBe(true)
+  })
+
+  it('flags repeated transaction identifiers without deleting any records', () => {
+    const dataset = makeDataset([
+      ['Transaction ID', 'Produk', 'Qty'],
+      ['TX-1', 'Kopi', 1],
+      ['TX-1', 'Teh', 2],
+      ['TX-2', 'Susu', 1],
+    ])
+    const issue = detectProblems(dataset).find((problem) => problem.code === 'duplicate-identifiers')
+    expect(issue?.affectedCount).toBe(1)
+    expect(issue?.fixes).toHaveLength(0)
+    expect(autoClean(dataset).dataset.rowCount).toBe(3)
+  })
+
+  it('avoids false exact matches when values contain key delimiters', () => {
+    const dataset = makeDataset([
+      ['Kiri', 'Kanan'],
+      ['a|b', 'c'],
+      ['a', 'b|c'],
+    ])
+    expect(detectProblems(dataset).some((problem) => problem.code === 'duplicate-rows')).toBe(false)
   })
 })

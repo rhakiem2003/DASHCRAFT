@@ -49,13 +49,17 @@ export async function requestAiDashboardAdvice(
       widgets: dashboard.widgets.filter((widget) => widget.visible).map((widget) =>
         widget.kind === 'kpi'
           ? { kind: widget.kind, title: widget.title, metric: widget.metric, fieldId: widget.fieldId }
-          : {
-              kind: widget.kind,
-              title: widget.title,
-              chartType: widget.chartType,
-              categoryFieldId: widget.categoryFieldId,
-              valueFieldId: widget.valueFieldId,
-            },
+          : widget.kind === 'chart'
+            ? {
+                kind: widget.kind,
+                title: widget.title,
+                chartType: widget.chartType,
+                categoryFieldId: widget.categoryFieldId,
+                valueFieldId: widget.valueFieldId,
+              }
+            : widget.kind === 'textbox'
+              ? { kind: widget.kind, title: widget.title, content: widget.content.slice(0, 500) }
+              : { kind: widget.kind, title: widget.title, label: widget.label },
       ),
     }
     const body = JSON.stringify({

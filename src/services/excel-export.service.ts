@@ -7,6 +7,13 @@ import { formatCsvValue } from './export.service'
 import { chartUsesSeries } from './widget-validation'
 import { getCategoryLabel, toDate, toNumber } from '@/lib/value-utils'
 import { createStoredZip, readStoredZip, type ZipEntry } from './zip-store.service'
+import {
+  generatePivotCacheDefinition,
+  generatePivotTable,
+  updateContentTypes,
+  updateWorkbookRels,
+  updateWorkbookXml,
+} from './excel/xml-templates'
 
 type ExcelCell = string | number | boolean | Date | null
 
@@ -333,6 +340,73 @@ function appendChartSummary(
   ]))
 }
 
+
+function addPivotTableParts(
+  entries: ZipEntry[],
+  dashboard: Dashboard,
+  dataset: Dataset,
+  dataRange: string,
+): void {
+  const columnNames = dataset.columns.map((c) => c.displayName)
+  const cacheDefinition = generatePivotCacheDefinition(dataset.columns.length, columnNames, dataRange)
+
+  // 1. Add Pivot Cache
+  entries.push({ path: 'xl/pivotCache/pivotCacheDefinition1.xml', content: cacheDefinition })
+
+  // 2. Add Pivot Tables for each chart
+  const charts = dashboard.widgets.filter((w): w is ChartWidgetConfig => w.visible && w.kind === 'chart')
+  charts.forEach((widget, index) => {
+    const tableId = index + 1
+    const categoryIdx = dataset.columns.findIndex(c => c.id === widget.categoryFieldId)
+    const valueIdx = dataset.columns.findIndex(c => c.id === widget.valueFieldId)
+
+    if (categoryIdx === -1 || valueIdx === -1) return
+
+    const pivotTable = generatePivotTable(
+      widget.title || `PivotTable${tableId}`,
+      1, // cacheId
+      categoryIdx,
+      valueIdx,
+      widget.aggregation
+    )
+    entries.push({ path: `xl/pivotTables/pivotTable${tableId}.xml`, content: pivotTable })
+
+    // Add relationship from Pivot sheet to PivotTable
+    const pivotRelsPath = 'xl/worksheets/_rels/sheet2.xml.rels'
+    let pivotRels = entries.find(e => e.path === pivotRelsPath)?.content as string || '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+    if (!pivotRels.includes('</Relationships>')) pivotRels += '</Relationships>'
+
+    const relId = `rId${tableId}`
+    const newRel = `<Relationship Id="${relId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable" Target="../pivotTables/pivotTable${tableId}.xml"/>`
+    pivotRels = pivotRels.replace('</Relationships>', `${newRel}</Relationships>`)
+
+    const existingRelIdx = entries.findIndex(e => e.path === pivotRelsPath)
+    if (existingRelIdx !== -1) entries[existingRelIdx].content = pivotRels
+    else entries.push({ path: pivotRelsPath, content: pivotRels })
+
+    // Update Pivot worksheet to include tablePart
+    const pivotSheetPath = 'xl/worksheets/sheet2.xml'
+    const pivotSheet = entries.find(e => e.path === pivotSheetPath)!
+    const sheetXml = pivotSheet.content as string
+    if (!sheetXml.includes('<pivotTables')) {
+      pivotSheet.content = sheetXml.replace('</worksheet>', `<pivotTables count="${charts.length}"><pivotTable r:id="rId1"/></pivotTables></worksheet>`)
+    } else {
+      pivotSheet.content = sheetXml.replace('</pivotTables>', `<pivotTable r:id="${relId}"/></pivotTables>`)
+    }
+  })
+
+  // 3. Register in Workbook and [Content_Types]
+  const ctEntry = entries.find(e => e.path === '[Content_Types].xml')!
+  ctEntry.content = updateContentTypes(ctEntry.content as string, charts.length)
+
+  const wbRelsEntry = entries.find(e => e.path === 'xl/_rels/workbook.xml.rels')!
+  const nextRelId = (wbRelsEntry.content.toString().match(/rId(\d+)/g)?.length ?? 10) + 1
+  wbRelsEntry.content = updateWorkbookRels(wbRelsEntry.content as string, nextRelId)
+
+  const wbEntry = entries.find(e => e.path === 'xl/workbook.xml')!
+  wbEntry.content = updateWorkbookXml(wbEntry.content as string, 1, nextRelId)
+}
+
 export function buildDashboardExcelBlob(
   dashboard: Dashboard,
   dataset: Dataset,
@@ -396,6 +470,7 @@ export function buildDashboardExcelBlob(
       e: { r: dataRows.length - 1, c: headers.length - 1 },
     })
     addDataTable(entries, headers, range)
+    addPivotTableParts(entries, dashboard, dataset, range)
   }
   if (snapshot) {
     if (snapshot.width <= 0 || snapshot.height <= 0) throw new Error('Ukuran snapshot dashboard tidak valid.')

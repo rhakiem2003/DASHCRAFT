@@ -13,7 +13,9 @@ export function WidgetProblems({
   const problems =
     widget.kind === 'kpi'
       ? validateKpiConfig(widget, columns)
-      : validateChartConfig(widget, columns)
+      : widget.kind === 'chart'
+        ? validateChartConfig(widget, columns)
+        : []
 
   if (problems.length === 0) {
     return (

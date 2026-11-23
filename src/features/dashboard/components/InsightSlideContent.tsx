@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   ArrowRight,
@@ -11,9 +12,12 @@ import {
   ListOrdered,
   MousePointerClick,
   Presentation,
+  Pencil,
   Quote,
   Receipt,
   RotateCcw,
+  Save,
+  X,
   Sigma,
   Sparkles,
   TriangleAlert,
@@ -32,6 +36,7 @@ import {
 } from '@/services/insight-deck.service'
 import { ChartRenderer } from '../charts/ChartRenderer'
 import { DashboardAdvicePanel } from './DashboardAdvicePanel'
+import { InsightStructuredText } from './InsightStructuredText'
 
 const COMPARISON_LABELS: Record<Exclude<ComparisonType, 'none'>, string> = {
   period: 'Bandingkan periode',
@@ -106,12 +111,55 @@ function CoverSlide({ deck }: { deck: InsightDeckData }) {
 }
 
 function FindingSlide({ slide, deck }: { slide: Extract<InsightSlide, { kind: 'finding' }>; deck: InsightDeckData }) {
-  const { dataset, rows, filterState, onFilterSelect, totalFindings } = deck
+  const { dataset, rows, filterState, onFilterSelect, totalFindings, onSaveInsightEdit } = deck
   const emptyCells = dataset.columns.reduce((sum, column) => sum + column.nullCount, 0)
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(slide.text)
+  const [saving, setSaving] = useState(false)
+
+  async function saveEdit() {
+    if (!onSaveInsightEdit || !draft.trim()) return
+    setSaving(true)
+    try {
+      if (await onSaveInsightEdit(slide.id, draft)) setEditing(false)
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <>
-      <p className="insight-slide-eyebrow"><Quote className="size-3.5" />Temuan {slide.number} dari {totalFindings}</p>
-      <p className="insight-finding-text">{slide.text}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="insight-slide-eyebrow"><Quote className="size-3.5" />Temuan {slide.number} dari {totalFindings}</p>
+        {onSaveInsightEdit && !editing ? (
+          <Button type="button" size="sm" variant="outline" onClick={() => { setDraft(slide.text); setEditing(true) }} data-export-exclude>
+            <Pencil className="size-3.5" />Edit insight
+          </Button>
+        ) : null}
+      </div>
+      {editing ? (
+        <div className="space-y-2 rounded-xl border border-brand/30 bg-brand/5 p-3" data-export-exclude>
+          <label className="text-xs font-semibold text-primary" htmlFor={`edit-${slide.id}`}>Edit isi insight</label>
+          <textarea
+            id={`edit-${slide.id}`}
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            rows={9}
+            className="w-full resize-y rounded-lg border bg-background p-3 text-sm leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            placeholder="Tulis temuan, konteks, arti, batasan, dan tindakan…"
+          />
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button type="button" size="sm" variant="ghost" onClick={() => { setDraft(slide.text); setEditing(false) }} disabled={saving}>
+              <X className="size-3.5" />Batal
+            </Button>
+            <Button type="button" size="sm" onClick={() => void saveEdit()} disabled={saving || !draft.trim()}>
+              <Save className="size-3.5" />{saving ? 'Menyimpan…' : 'Simpan insight'}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <InsightStructuredText text={slide.text} className="insight-finding-text" />
+      )}
       {slide.chart ? (
         <figure className="insight-evidence">
           <figcaption className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -171,6 +219,7 @@ function AdviceSlide({ deck }: { deck: InsightDeckData }) {
       <DashboardAdvicePanel
         dataset={deck.dataset}
         dashboard={deck.dashboard}
+        onSaveInsightEdit={deck.onSaveInsightEdit}
         columns={deck.dataset.columns}
         rows={deck.rows}
         filterState={deck.filterState}

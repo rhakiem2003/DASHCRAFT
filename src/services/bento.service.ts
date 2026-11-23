@@ -12,6 +12,7 @@ export const BENTO_PRESET_OPTIONS: Array<{ id: BentoPresetId; label: string; hin
   { id: 'besar-kiri', label: 'Besar Kiri', hint: 'Grafik utama besar di kiri, grafik pendamping di kanan, tinggi sama' },
   { id: 'besar-kanan', label: 'Besar Kanan', hint: 'Grafik utama besar di kanan, grafik pendamping di kiri, tinggi sama' },
   { id: 'besar-atas', label: 'Besar Atas', hint: 'Grafik utama lebar penuh di atas, KPI dan grafik lain di bawah' },
+  { id: 'kpi-fokus', label: 'KPI Fokus', hint: 'KPI utama lebih besar, KPI pendukung dan grafik mengikuti' },
 ]
 
 export function defaultSpanFor(widget: DashboardWidget): BentoSpan {
@@ -20,10 +21,10 @@ export function defaultSpanFor(widget: DashboardWidget): BentoSpan {
 
 /** Peran kartu dalam komposisi preset: hero, pendamping, atau berpasangan. */
 export function presetSpanFor(kind: 'kpi' | 'chart', chartIndex: number, preset: BentoPresetId): BentoSpan {
-  if (kind === 'kpi') return { w: 3, h: 1 }
+  if (kind === 'kpi') return preset === 'kpi-fokus' ? { w: chartIndex === 0 ? 6 : 2, h: 1 } : { w: 3, h: 1 }
   if (preset === 'besar-atas' && chartIndex === 0) return { w: 12, h: 3 }
-  if ((preset === 'besar-kiri' || preset === 'besar-kanan') && chartIndex === 0) return { w: 8, h: 3 }
-  if ((preset === 'besar-kiri' || preset === 'besar-kanan') && chartIndex === 1) return { w: 4, h: 3 }
+  if ((preset === 'besar-kiri' || preset === 'besar-kanan' || preset === 'kpi-fokus') && chartIndex === 0) return { w: 8, h: 3 }
+  if ((preset === 'besar-kiri' || preset === 'besar-kanan' || preset === 'kpi-fokus') && chartIndex === 1) return { w: 4, h: 3 }
   return { w: 6, h: 3 }
 }
 
@@ -110,9 +111,17 @@ export function composeBentoLayout(widgets: DashboardWidget[], preset: BentoPres
   function placeKpiStrip() {
     for (let i = 0; i < kpis.length; i += 4) {
       const group = kpis.slice(i, i + 4)
-      const w = Math.floor(BENTO_COLUMNS / group.length)
-      const h = Math.max(...group.map((widget) => effectiveSpan(widget).h))
-      placeRow(group.map((widget) => ({ widget, w, h })))
+      const spans = group.map((widget, index) => sanitizeBentoSpan(widget.span) ?? presetSpanFor('kpi', i + index, preset))
+      // Default KPI rows should divide the full width evenly when fewer than
+      // four KPI cards are present. Explicitly resized cards and KPI Fokus keep
+      // their individual span hints.
+      const useEvenDefaultWidths = preset !== 'kpi-fokus'
+        && spans.every((span) => span.w === 3 && span.h === 1)
+      const rowSpans = useEvenDefaultWidths
+        ? spans.map((span) => ({ ...span, w: BENTO_COLUMNS / group.length }))
+        : spans
+      const h = Math.max(...rowSpans.map((span) => span.h))
+      placeRow(group.map((widget, index) => ({ widget, w: rowSpans[index].w, h })))
     }
   }
 
@@ -154,10 +163,11 @@ export function composeBentoLayout(widgets: DashboardWidget[], preset: BentoPres
 
 /** Menulis ulang petunjuk ukuran sesuai preset (dipakai saat preset dipilih/di-reset). */
 export function applyBentoPreset(widgets: DashboardWidget[], preset: BentoPresetId): DashboardWidget[] {
+  let kpiIndex = 0
   let chartIndex = 0
   return widgets.map((widget) => {
     const span = widget.kind === 'kpi'
-      ? presetSpanFor('kpi', 0, preset)
+      ? presetSpanFor('kpi', kpiIndex++, preset)
       : presetSpanFor('chart', chartIndex++, preset)
     return { ...widget, span }
   })

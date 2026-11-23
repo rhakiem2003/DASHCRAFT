@@ -34,6 +34,7 @@ interface DashboardStoreValue {
   createDashboardWith: (dashboard: Dashboard) => Dashboard
   setDashboardLayout: (dashboardId: string, layout: DashboardLayout | undefined) => void
   setDashboardWidgets: (dashboardId: string, widgets: DashboardWidget[]) => void
+  setDashboardInsightEdits: (dashboardId: string, edits: Record<string, string>) => void
   updateWidget: (dashboardId: string, widget: DashboardWidget) => void
   updateWidgetPosition: (dashboardId: string, widgetId: string, x: number, y: number, w: number, h: number) => void
   setDashboardFilters: (dashboardId: string, filters: DashboardFilterConfig[]) => void
@@ -183,6 +184,14 @@ export function DashboardStoreProvider({ children }: { children: ReactNode }) {
     bumpRevision(dashboardId)
     setDashboards((previous) => previous.map((dashboard) => dashboard.id === dashboardId
       ? { ...dashboard, widgets: reindexWidgets(widgets), updatedAt: new Date().toISOString() }
+      : dashboard))
+    setDirtyIds((previous) => ({ ...previous, [dashboardId]: true }))
+  }, [])
+
+  const setDashboardInsightEdits = useCallback((dashboardId: string, edits: Record<string, string>) => {
+    bumpRevision(dashboardId)
+    setDashboards((previous) => previous.map((dashboard) => dashboard.id === dashboardId
+      ? { ...dashboard, insightEdits: edits, updatedAt: new Date().toISOString() }
       : dashboard))
     setDirtyIds((previous) => ({ ...previous, [dashboardId]: true }))
   }, [])
@@ -414,6 +423,7 @@ export function DashboardStoreProvider({ children }: { children: ReactNode }) {
       createDashboardWith,
       setDashboardLayout,
       setDashboardWidgets,
+      setDashboardInsightEdits,
       updateWidget,
       updateWidgetPosition,
       setDashboardFilters,
@@ -446,6 +456,7 @@ export function DashboardStoreProvider({ children }: { children: ReactNode }) {
       createDashboardWith,
       setDashboardLayout,
       setDashboardWidgets,
+      setDashboardInsightEdits,
       updateWidget,
       updateWidgetPosition,
       setDashboardFilters,

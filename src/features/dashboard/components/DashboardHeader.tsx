@@ -20,6 +20,7 @@ import {
   RotateCcw,
   Rows3,
   Save,
+  Sparkles,
 } from 'lucide-react'
 import type { ExportFormat } from '@/services/export.service'
 import type { PdfLayout } from '@/services/export.service'
@@ -350,10 +351,11 @@ export function DashboardHeader({
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <Button variant="ghost" size="sm" asChild className="-mr-2">
-            <Link to={`/insight/${dashboardId}`}>
-              Insight
-              <ArrowRight className="size-4" />
+          <Button variant="default" size="sm" asChild className="gap-1.5 shadow-sm">
+            <Link to={`/insight/${dashboardId}`} aria-label="Buka Insight dan Analisis">
+              <Sparkles className="size-4" />
+              <span>Insight & Analisis</span>
+              <ArrowRight className="size-4 opacity-80" />
             </Link>
           </Button>
         </div>

@@ -57,7 +57,7 @@ export function ScatterChartView({
   selectedKeys = [],
 }: TwoMeasureViewProps) {
   return (
-    <div className="px-2 pb-3">
+      <div className="h-full w-full min-h-0 flex-1 px-2 pb-3">
       <ResponsiveContainer width="100%" height="100%">
         <ScatterChart margin={{ top: 8, right: 16, bottom: 20, left: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRID_STROKE} />

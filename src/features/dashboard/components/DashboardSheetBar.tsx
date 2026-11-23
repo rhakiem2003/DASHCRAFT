@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Pencil, Plus } from 'lucide-react'
+import { Pencil, Plus, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
@@ -15,12 +15,14 @@ export function DashboardSheetBar({
   onSelect,
   onRename,
   onCreate,
+  onDelete,
 }: {
   tabs: DashboardSheet[]
   activeId: string
   onSelect: (id: string) => void
   onRename: (id: string, name: string) => void
   onCreate: () => void
+  onDelete: (id: string) => void
 }) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -71,6 +73,18 @@ export function DashboardSheetBar({
             {tab.id === activeId && editingId !== tab.id ? (
               <Button size="icon-xs" variant="ghost" onClick={() => startRename(tab)} title="Ganti nama dashboard" aria-label="Ganti nama dashboard">
                 <Pencil className="size-3" />
+              </Button>
+            ) : null}
+            {tabs.length > 1 && editingId !== tab.id ? (
+              <Button
+                size="icon-xs"
+                variant="ghost"
+                className="dashboard-sheetbar-delete"
+                onClick={() => onDelete(tab.id)}
+                title={`Hapus ${tab.name}`}
+                aria-label={`Hapus dashboard ${tab.name}`}
+              >
+                <X className="size-3" />
               </Button>
             ) : null}
           </div>

@@ -5,7 +5,9 @@ import {
   ArrowRight,
   ChevronLeft,
   ChevronRight,
+  Download,
   Info,
+  LoaderCircle,
   Keyboard,
   LayoutDashboard,
   LayoutGrid,
@@ -13,12 +15,15 @@ import {
   Play,
   Presentation,
   RotateCcw,
+  Sparkles,
 } from 'lucide-react'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { EmptyState } from '@/components/common/EmptyState'
 import { LoadingState } from '@/components/common/LoadingState'
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
+import { toast } from 'sonner'
+import { exportInsightDeckToPptx } from '@/services/insight-pptx-export.service'
 import { useDashboardWorkspace } from '../hooks/useDashboardWorkspace'
 import { makeDashboardThemeStyle, readDashboardThemeColors } from '@/services/dashboard-theme.service'
 import {
@@ -40,11 +45,12 @@ export function DashboardInsightPage() {
   const [slideIndex, setSlideIndex] = useState(0)
   const [overview, setOverview] = useState(false)
   const [playing, setPlaying] = useState(false)
+  const [exportingPptx, setExportingPptx] = useState(false)
 
   const { dashboard, dataset } = workspace
   const slides = useMemo(
-    () => (dashboard && dataset ? buildInsightSlides(dashboard, dataset) : []),
-    [dashboard, dataset],
+    () => (dashboard && dataset ? buildInsightSlides(dashboard, dataset, workspace.filteredRows) : []),
+    [dashboard, dataset, workspace.filteredRows],
   )
   const index = slides.length > 0 ? Math.min(slideIndex, slides.length - 1) : 0
   const current = slides[index]
@@ -125,17 +131,50 @@ export function DashboardInsightPage() {
     totalFindings: slides.filter((slide) => slide.kind === 'finding').length,
     onStart: () => goTo(1),
     onResetFilters: workspace.resetFilters,
+    onSaveInsightEdit: workspace.saveInsightEdit,
+  }
+
+  async function handleExportPptx() {
+    setExportingPptx(true)
+    try {
+      await exportInsightDeckToPptx(deck, themeColors)
+      toast.success('PowerPoint editable berhasil diunduh')
+    } catch (cause) {
+      toast.error('Ekspor PowerPoint gagal', {
+        description: cause instanceof Error ? cause.message : 'Terjadi kesalahan saat menyusun file PPTX.',
+      })
+    } finally {
+      setExportingPptx(false)
+    }
   }
 
   return (
     <PageContainer wide>
-      <div className="flex items-center justify-between gap-3">
-        <Button variant="ghost" size="sm" asChild className="-ml-2">
-          <Link to={`/builder/${dashboard.id}`}><ArrowLeft className="size-4" />Dashboard</Link>
-        </Button>
-        <Button variant="ghost" size="sm" asChild className="-mr-2">
-          <Link to={`/data-preview/${dataset.id}`}>Data & preview<ArrowRight className="size-4" /></Link>
-        </Button>
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <Button variant="ghost" size="sm" asChild className="-ml-2">
+            <Link to={`/builder/${dashboard.id}`}><ArrowLeft className="size-4" />Dashboard</Link>
+          </Button>
+          <div className="mt-2">
+            <p className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.16em] text-brand"><Sparkles className="size-3.5" />Analisis dashboard</p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-primary sm:text-3xl">Insight & Analisis</h1>
+            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Temuan berbasis data, bukti visual, batasan analisis, dan tindakan yang bisa Anda tinjau serta edit.</p>
+            <div className="mt-3 flex flex-wrap gap-2 text-[11px]">
+              <span className="rounded-full border bg-card px-2.5 py-1">{slides.filter((slide) => slide.kind === 'finding').length} temuan</span>
+              <span className="rounded-full border bg-card px-2.5 py-1">{dashboard.widgets.filter((widget) => widget.kind === 'chart' && widget.visible).length} grafik sumber</span>
+              {workspace.activeFilterCount > 0 ? <span className="rounded-full border border-brand/30 bg-brand-soft px-2.5 py-1 text-brand">{workspace.activeFilterCount} filter aktif</span> : null}
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button variant="default" size="sm" onClick={() => void handleExportPptx()} disabled={exportingPptx}>
+            {exportingPptx ? <LoaderCircle className="size-4 animate-spin" /> : <Download className="size-4" />}
+            {exportingPptx ? 'Menyusun PPTX…' : 'Unduh PPTX editable'}
+          </Button>
+          <Button variant="ghost" size="sm" asChild className="-mr-2">
+            <Link to={`/data-preview/${dataset.id}`}>Data & preview<ArrowRight className="size-4" /></Link>
+          </Button>
+        </div>
       </div>
       <div
         className="dashboard-workspace insight-deck mt-4"

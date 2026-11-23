@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DatasetColumn } from '@/domain/dataset.types'
-import type { ChartWidgetConfig, KpiWidgetConfig } from '@/domain/dashboard.types'
+import type { ChartWidgetConfig, ContainerWidgetConfig, KpiWidgetConfig, TextboxWidgetConfig } from '@/domain/dashboard.types'
 import { createDefaultChartWidget, createDefaultKpiWidget } from '@/state/dashboard-widgets'
 import { applyWidgetJson, widgetToJson } from '@/services/widget-code.service'
 
@@ -115,5 +115,35 @@ describe('widgetToJson + applyWidgetJson', () => {
     }
     const badMetric = applyWidgetJson(JSON.stringify({ ...widget, metric: 'laba' }), widget, columns)
     expect(badMetric.ok).toBe(false)
+  })
+
+  it('menerapkan perubahan konfigurasi textbox tanpa mengubah identitas widget', () => {
+    const widget: TextboxWidgetConfig = {
+      id: 'textbox_1', kind: 'textbox', title: 'Catatan', content: 'Teks awal',
+      fontSize: 'base', textAlign: 'left', visible: true, order: 2,
+    }
+    const result = applyWidgetJson(JSON.stringify({ ...widget, content: 'Insight baru', fontSize: 'lg', textAlign: 'center' }), widget, columns)
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.widget.kind).toBe('textbox')
+      expect(result.widget.id).toBe(widget.id)
+      expect(result.widget.kind === 'textbox' && result.widget.content).toBe('Insight baru')
+      expect(result.widget.kind === 'textbox' && result.widget.fontSize).toBe('lg')
+    }
+  })
+
+  it('menerapkan perubahan label dan border pada container', () => {
+    const widget: ContainerWidgetConfig = {
+      id: 'container_1', kind: 'container', title: 'Area', label: 'Bagian 1',
+      borderStyle: 'solid', visible: true, order: 3,
+    }
+    const result = applyWidgetJson(JSON.stringify({ ...widget, label: 'Ringkasan', borderStyle: 'dashed' }), widget, columns)
+    expect(result.ok).toBe(true)
+    if (result.ok) {
+      expect(result.widget.kind).toBe('container')
+      expect(result.widget.id).toBe(widget.id)
+      expect(result.widget.kind === 'container' && result.widget.label).toBe('Ringkasan')
+      expect(result.widget.kind === 'container' && result.widget.borderStyle).toBe('dashed')
+    }
   })
 })

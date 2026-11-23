@@ -2,7 +2,7 @@ import type { jsPDF } from 'jspdf'
 import type { DatasetColumn, DatasetRow } from '@/domain/dataset.types'
 import { toNumber } from '@/lib/value-utils'
 
-export type ExportFormat = 'png' | 'pdf' | 'csv' | 'xlsx' | 'xlsm' | 'excel-vba' | 'pbip'
+export type ExportFormat = 'png' | 'pdf' | 'pptx' | 'csv' | 'xlsx' | 'xlsm' | 'excel-vba' | 'pbip'
 export type PdfLayout = 'desktop' | 'mobile'
 
 function pad2(value: number): string {

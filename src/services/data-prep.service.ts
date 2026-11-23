@@ -4,7 +4,7 @@ import type {
   DatasetColumn,
   DatasetRow,
 } from '@/domain/dataset.types'
-import { distinctKey, isBlank, matchesType } from '@/lib/value-utils'
+import { distinctKey, isBlank, matchesType, toDate, toNumber } from '@/lib/value-utils'
 import {
   profileColumns,
   refreshLabelWarnings,
@@ -18,7 +18,14 @@ export type PrepProblemCode =
   | 'label-inconsistency'
   | 'whitespace'
   | 'duplicate-rows'
+  | 'duplicate-identifiers'
   | 'nulls'
+
+export interface PrepFixPreview {
+  before: string
+  after: string
+  context?: string
+}
 
 export interface PrepFix {
   id: string
@@ -26,6 +33,16 @@ export interface PrepFix {
   description: string
   recommended: boolean
   columnType?: ColumnType
+  /** Destructive or value-changing actions must be reviewed before application. */
+  confirmation?: {
+    title: string
+    message: string
+    confirmLabel: string
+    variant?: 'default' | 'destructive'
+  }
+  preview?: PrepFixPreview[]
+  /** Optional extra field created by a transformation, e.g. a missing-value flag. */
+  newColumn?: DatasetColumn
   transform?: (rows: DatasetRow[], columnId: string) => DatasetRow[]
 }
 
@@ -58,8 +75,9 @@ const PRIORITY: Record<PrepProblemCode, number> = {
   'unknown-type': 80,
   'label-inconsistency': 70,
   whitespace: 60,
-  'duplicate-rows': 50,
-  nulls: 30,
+  'duplicate-rows': 55,
+  'duplicate-identifiers': 48,
+  nulls: 35,
 }
 
 // Trim and label fixes run before dedupe so their results feed the later step
@@ -69,8 +87,9 @@ const APPLY_ORDER: PrepProblemCode[] = [
   'label-inconsistency',
   'type-mismatch',
   'unknown-type',
-  'duplicate-rows',
   'nulls',
+  'duplicate-rows',
+  'duplicate-identifiers',
 ]
 
 const MAX_LABEL_CHECK_DISTINCT = 1000
@@ -266,56 +285,227 @@ function detectLabelInconsistency(
   }
 }
 
-function detectNulls(column: DatasetColumn): PrepProblem | null {
-  if (column.nullCount === 0) return null
+function median(values: number[]): number | null {
+  if (values.length === 0) return null
+  const sorted = [...values].sort((a, b) => a - b)
+  const middle = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 0
+    ? (sorted[middle - 1] + sorted[middle]) / 2
+    : sorted[middle]
+}
+
+function makeMissingIndicatorId(column: DatasetColumn, columns: DatasetColumn[]): string {
+  const existing = new Set(columns.map((item) => item.id))
+  const base = `missing_${column.id}`
+  let id = base
+  let suffix = 2
+  while (existing.has(id)) {
+    id = `${base}_${suffix}`
+    suffix += 1
+  }
+  return id
+}
+
+function detectNulls(
+  column: DatasetColumn,
+  rows: DatasetRow[],
+  columns: DatasetColumn[],
+): PrepProblem | null {
+  const missingRows = rows.filter((row) => isBlank(row[column.id]))
+  const missingCount = missingRows.length
+  if (missingCount === 0) return null
+
+  const missingRatio = missingCount / Math.max(1, rows.length)
+  const missingPercent = Math.round(missingRatio * 100)
+  const observedCount = rows.length - missingCount
+  const fixes: PrepFix[] = []
+  const samples = missingRows.slice(0, 3)
+  const flagId = makeMissingIndicatorId(column, columns)
+  const flagColumn: DatasetColumn = {
+    id: flagId,
+    originalName: `${column.originalName}_missing`,
+    displayName: `${column.displayName} · Kosong?`,
+    type: 'boolean',
+    nullCount: 0,
+    distinctCount: 2,
+    sampleValues: [false, true],
+    inferenceConfidence: 1,
+    typeMismatchCount: 0,
+  }
+
+  fixes.push({
+    id: `flag-missing:${column.id}`,
+    label: 'Tambahkan penanda nilai kosong',
+    description: 'Buat kolom boolean baru (true = nilai asli kosong, false = terisi). Nilai asli tidak diubah.',
+    recommended: false,
+    confirmation: {
+      title: 'Tambahkan penanda missing value?',
+      message: `DASHCRAFT akan menambah kolom “${flagColumn.displayName}” untuk menandai ${missingCount} baris yang kosong. Kolom asli tetap tidak berubah.`,
+      confirmLabel: 'Tambahkan penanda',
+    },
+    preview: [
+      ...samples.map(() => ({ before: 'Kosong', after: 'true', context: column.displayName })),
+      ...(rows.find((row) => !isBlank(row[column.id]))
+        ? [{ before: 'Terisi', after: 'false', context: column.displayName }]
+        : []),
+    ].slice(0, 4),
+    newColumn: flagColumn,
+    transform: (currentRows, columnId) =>
+      currentRows.map((row) => ({ ...row, [flagId]: isBlank(row[columnId]) })),
+  })
+
+  if (column.type === 'number' && observedCount > 0) {
+    const values = rows
+      .filter((row) => !isBlank(row[column.id]))
+      .map((row) => toNumber(row[column.id]))
+      .filter((value): value is number => value !== null)
+    const medianValue = median(values)
+    if (medianValue !== null && values.length >= 3) {
+      fixes.push({
+        id: `impute-median:${column.id}`,
+        label: `Isi dengan median (${medianValue.toLocaleString('id-ID')})`,
+        description: 'Mengisi sel kosong dengan nilai tengah dari data teramati. Median lebih tahan terhadap pencilan daripada rata-rata, tetapi tetap mengubah distribusi; gunakan hanya bila masuk akal secara konteks.',
+        recommended: false,
+        confirmation: {
+          title: 'Isi nilai kosong dengan median?',
+          message: `${missingCount} nilai kosong pada “${column.displayName}” akan diisi dengan median ${medianValue.toLocaleString('id-ID')}. Data asli yang kosong tidak lagi kosong pada kolom ini. Tinjau apakah metode ini sesuai dengan konteks bisnis sebelum menerapkan.`,
+          confirmLabel: 'Terapkan median',
+        },
+        preview: samples.map(() => ({
+          before: 'Kosong',
+          after: medianValue.toLocaleString('id-ID'),
+          context: column.displayName,
+        })),
+        transform: (currentRows, columnId) =>
+          currentRows.map((row) => isBlank(row[columnId])
+            ? { ...row, [columnId]: medianValue }
+            : row),
+      })
+    }
+  } else if (
+    column.type === 'text' &&
+    column.distinctCount > 0 &&
+    column.distinctCount <= 50
+  ) {
+    const existingLabels = new Set(
+      rows
+        .map((row) => row[column.id])
+        .filter((value): value is string => typeof value === 'string' && !isBlank(value)),
+    )
+    let unknownLabel = 'Tidak diketahui'
+    if (existingLabels.has(unknownLabel)) unknownLabel = 'Tidak diketahui (kosong)'
+    while (existingLabels.has(unknownLabel)) unknownLabel += ' (data kosong)'
+    fixes.push({
+      id: `impute-unknown:${column.id}`,
+      label: `Tandai sebagai “${unknownLabel}”`,
+      description: 'Mengubah sel kosong menjadi kategori eksplisit agar tidak tercampur dengan nilai nol atau kategori lain. Pilihan ini mempertahankan ketidakpastian, bukan menebak kategori sebenarnya.',
+      recommended: false,
+      confirmation: {
+        title: 'Tandai nilai kosong sebagai tidak diketahui?',
+        message: `${missingCount} sel pada “${column.displayName}” akan diisi label “${unknownLabel}”. Pilihan ini cocok untuk kolom kategori, tetapi tidak cocok untuk teks bebas atau kolom yang secara bisnis wajib diisi.`,
+        confirmLabel: 'Terapkan label',
+      },
+      preview: samples.map(() => ({
+        before: 'Kosong',
+        after: unknownLabel,
+        context: column.displayName,
+      })),
+      transform: (currentRows, columnId) =>
+        currentRows.map((row) => isBlank(row[columnId])
+          ? { ...row, [columnId]: unknownLabel }
+          : row),
+    })
+  }
+
+  fixes.push({
+    id: `drop-nulls:${column.id}`,
+    label: `Hapus ${missingCount} baris kosong pada kolom ini`,
+    description: 'Menghapus seluruh baris yang kosong pada kolom ini (kolom lain ikut hilang pada baris tersebut). Risiko bias dan kehilangan data harus dipertimbangkan; jangan gunakan hanya untuk menaikkan skor kelengkapan.',
+    recommended: false,
+    confirmation: {
+      title: 'Hapus baris yang tidak lengkap?',
+      message: `${missingCount} dari ${rows.length} baris memiliki nilai kosong pada “${column.displayName}”. Seluruh baris tersebut akan dihapus, termasuk nilai valid pada kolom lain. Tindakan ini tidak dapat dibatalkan dari panel Data Prep.`,
+      confirmLabel: `Hapus ${missingCount} baris`,
+      variant: 'destructive',
+    },
+    preview: [
+      ...samples.map((_, index) => ({
+        before: 'Baris memiliki nilai kosong',
+        after: 'Baris dihapus seluruhnya',
+        context: `Baris data ${rows.indexOf(missingRows[index]) + 1}`,
+      })),
+    ],
+    transform: (currentRows, columnId) =>
+      currentRows.filter((row) => !isBlank(row[columnId])),
+  })
+
+  const emptyColumn = observedCount === 0
+  const contextNote = emptyColumn
+    ? 'Seluruh kolom kosong; tidak ada informasi yang dapat dipakai untuk mengestimasi nilai. Jangan imputasi statistik.'
+    : missingRatio >= 0.5
+      ? 'Proporsi kosong sangat tinggi. Selidiki penyebab dan pola missingness terlebih dahulu; imputasi dapat menyesatkan.'
+      : missingRatio >= 0.2
+        ? 'Proporsi kosong cukup besar. Periksa apakah kekosongan terkait periode, cabang, atau kelompok tertentu sebelum imputasi.'
+        : 'Jangan anggap kosong sebagai nol. Pertahankan nilai missing kecuali ada alasan bisnis atau metode imputasi yang dapat dipertanggungjawabkan.'
+
   return {
     id: `nulls:${column.id}`,
     code: 'nulls',
     columnId: column.id,
-    title: `${column.displayName}: nilai kosong`,
-    description: `${column.nullCount} baris kosong pada kolom ini. Baris tetap dihitung untuk kolom lain.`,
-    affectedCount: column.nullCount,
-    priority: PRIORITY.nulls,
-    fixes: [
-      {
-        id: `drop-nulls:${column.id}`,
-        label: `Hapus ${column.nullCount} baris kosong`,
-        description: 'Baris dengan kolom ini kosong dihapus dari dataset. Pilihan manual — tidak ikut pembersihan otomatis.',
-        recommended: false,
-        transform: (currentRows, columnId) =>
-          currentRows.filter((row) => !isBlank(row[columnId])),
-      },
-    ],
+    title: `${column.displayName}: nilai tidak lengkap`,
+    description: `${missingCount} dari ${rows.length} baris kosong (${missingPercent}%). ${contextNote}`,
+    affectedCount: missingCount,
+    priority: PRIORITY.nulls + (missingRatio >= 0.2 ? 10 : 0),
+    fixes,
   }
 }
 
 function rowKey(row: DatasetRow, columns: DatasetColumn[]): string {
-  return columns.map((column) => distinctKey(row[column.id])).join('|')
+  // JSON encoding avoids delimiter collisions (e.g. ["a|b", "c"] vs ["a", "b|c"]).
+  return JSON.stringify(columns.map((column) => distinctKey(row[column.id])))
 }
 
 function detectDuplicateRows(dataset: Dataset): PrepProblem | null {
-  const seen = new Set<string>()
-  let duplicates = 0
-  for (const row of dataset.rows) {
+  const groups = new Map<string, number[]>()
+  dataset.rows.forEach((row, index) => {
     const key = rowKey(row, dataset.columns)
-    if (seen.has(key)) duplicates += 1
-    else seen.add(key)
-  }
+    const group = groups.get(key) ?? []
+    group.push(index)
+    groups.set(key, group)
+  })
+
+  const duplicateGroups = [...groups.values()].filter((indexes) => indexes.length > 1)
+  const duplicates = duplicateGroups.reduce((total, indexes) => total + indexes.length - 1, 0)
   if (duplicates === 0) return null
+
+  const preview = duplicateGroups.slice(0, 3).flatMap((indexes) =>
+    indexes.slice(1, 3).map((index) => ({
+      before: 'Salinan baris identik',
+      after: 'Akan dihapus; baris pertama dipertahankan',
+      context: `Baris data ${index + 1}`,
+    })),
+  ).slice(0, 4)
 
   return {
     id: 'duplicate-rows:all',
     code: 'duplicate-rows',
-    title: 'Baris duplikat',
-    description: `${duplicates} baris adalah salinan persis dari baris lain dan dapat menggandakan perhitungan.`,
+    title: 'Duplikasi baris identik',
+    description: `${duplicates} baris duplikat ditemukan dalam ${duplicateGroups.length} kelompok. Pencocokan memakai seluruh kolom dan nilai yang sama persis; transaksi yang tampak identik tetap perlu diperiksa sebelum dihapus.`,
     affectedCount: duplicates,
     priority: PRIORITY['duplicate-rows'],
     fixes: [
       {
         id: 'dedupe:all',
-        label: `Hapus ${duplicates} baris duplikat`,
-        description: 'Salinan persis dihapus; kemunculan pertama setiap baris dipertahankan.',
-        recommended: true,
+        label: `Tinjau & hapus ${duplicates} salinan identik`,
+        description: 'Menghapus salinan persis setelah konfirmasi dan mempertahankan kemunculan pertama. Tidak menggabungkan record yang hanya mirip atau memiliki ID berbeda.',
+        recommended: false,
+        confirmation: {
+          title: 'Hapus salinan baris yang identik?',
+          message: `${duplicates} salinan dari ${duplicateGroups.length} kelompok ditemukan dengan nilai yang sama pada seluruh kolom. Ini bisa berasal dari impor ganda, tetapi transaksi yang benar-benar terjadi dua kali juga dapat terlihat identik. Pastikan setiap salinan memang duplikat sebelum melanjutkan.`,
+          confirmLabel: `Hapus ${duplicates} salinan`,
+          variant: 'destructive',
+        },
+        preview,
         transform: (currentRows) => {
           const kept = new Set<string>()
           return currentRows.filter((row) => {
@@ -330,6 +520,45 @@ function detectDuplicateRows(dataset: Dataset): PrepProblem | null {
   }
 }
 
+function isLikelyUniqueKeyColumn(column: DatasetColumn): boolean {
+  const normalized = column.displayName
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+  return /^(id|uuid|record id|row id|transaction id|transaction number|transaction no|order id|order number|order no|invoice id|invoice number|invoice no|nomor transaksi|no transaksi|nomor pesanan|no pesanan|nomor invoice|no invoice|kode transaksi)$/.test(normalized)
+}
+
+function detectDuplicateIdentifiers(dataset: Dataset): PrepProblem[] {
+  const problems: PrepProblem[] = []
+  for (const column of dataset.columns) {
+    if (!isLikelyUniqueKeyColumn(column)) continue
+    const counts = new Map<string, { value: unknown; count: number }>()
+    for (const row of dataset.rows) {
+      const value = row[column.id]
+      if (isBlank(value)) continue
+      const key = distinctKey(value)
+      const current = counts.get(key)
+      if (current) current.count += 1
+      else counts.set(key, { value, count: 1 })
+    }
+    const repeated = [...counts.values()].filter((item) => item.count > 1)
+    const affected = repeated.reduce((total, item) => total + item.count - 1, 0)
+    if (affected === 0) continue
+    const examples = repeated.slice(0, 3).map((item) => String(item.value))
+    problems.push({
+      id: `duplicate-identifiers:${column.id}`,
+      code: 'duplicate-identifiers',
+      columnId: column.id,
+      title: `${column.displayName}: kunci berulang`,
+      description: `${affected} baris memakai nilai kunci yang berulang (${repeated.length} nilai unik terdampak). Karena kolom ini tampak seperti ID transaksi/record, periksa aturan bisnisnya. DASHCRAFT tidak menghapus atau menggabungkan record berdasarkan kolom ini.${examples.length ? ` Contoh: ${examples.join(', ')}.` : ''}`,
+      affectedCount: affected,
+      priority: PRIORITY['duplicate-identifiers'],
+      fixes: [],
+    })
+  }
+  return problems
+}
+
 export function detectProblems(dataset: Dataset): PrepProblem[] {
   const problems: PrepProblem[] = []
   for (const column of dataset.columns) {
@@ -338,7 +567,7 @@ export function detectProblems(dataset: Dataset): PrepProblem[] {
       detectUnknownType(column, dataset.rows),
       detectWhitespace(column, dataset.rows),
       detectLabelInconsistency(column, dataset.rows),
-      detectNulls(column),
+      detectNulls(column, dataset.rows, dataset.columns),
     ]
     for (const problem of detectors) {
       if (problem) problems.push(problem)
@@ -346,6 +575,7 @@ export function detectProblems(dataset: Dataset): PrepProblem[] {
   }
   const duplicates = detectDuplicateRows(dataset)
   if (duplicates) problems.push(duplicates)
+  problems.push(...detectDuplicateIdentifiers(dataset))
 
   return problems.sort(
     (a, b) => b.priority - a.priority || b.affectedCount - a.affectedCount,
@@ -353,7 +583,7 @@ export function detectProblems(dataset: Dataset): PrepProblem[] {
 }
 
 export function recommendedFix(problem: PrepProblem): PrepFix | undefined {
-  return problem.fixes.find((fix) => fix.recommended) ?? problem.fixes[0]
+  return problem.fixes.find((fix) => fix.recommended)
 }
 
 function reprofileColumns(
@@ -386,20 +616,40 @@ export function applyPrepFixes(dataset: Dataset, applications: PrepApplication[]
   )
 
   let rows = dataset.rows
+  const addedColumns: DatasetColumn[] = []
   const typeOverrides = new Map<string, ColumnType>()
+  const appliedAt = new Date().toISOString()
+  const auditEntries = sorted.map(({ problem, fix }) => ({
+    id: crypto.randomUUID(),
+    appliedAt,
+    problemCode: problem.code,
+    columnId: problem.columnId,
+    actionLabel: fix.label,
+    affectedCount: problem.affectedCount,
+    description: fix.description,
+  }))
+
   for (const { problem, fix } of sorted) {
     if (fix.transform) rows = fix.transform(rows, problem.columnId ?? '')
     if (fix.columnType && problem.columnId) typeOverrides.set(problem.columnId, fix.columnType)
+    if (fix.newColumn && !dataset.columns.some((column) => column.id === fix.newColumn?.id)
+      && !addedColumns.some((column) => column.id === fix.newColumn?.id)) {
+      addedColumns.push(fix.newColumn)
+    }
   }
 
-  const columns = reprofileColumns(dataset, rows, typeOverrides)
+  const workingDataset = addedColumns.length > 0
+    ? { ...dataset, columns: [...dataset.columns, ...addedColumns] }
+    : dataset
+  const columns = reprofileColumns(workingDataset, rows, typeOverrides)
   return {
     ...dataset,
     rows,
     columns,
     rowCount: rows.length,
     warnings: refreshLabelWarnings(dataset.warnings, columns, rows),
-    updatedAt: new Date().toISOString(),
+    prepAudit: [...(dataset.prepAudit ?? []), ...auditEntries].slice(-100),
+    updatedAt: appliedAt,
   }
 }
 
@@ -413,4 +663,309 @@ export function autoClean(dataset: Dataset): { dataset: Dataset; appliedCount: n
 
   if (applications.length === 0) return { dataset, appliedCount: 0 }
   return { dataset: applyPrepFixes(dataset, applications), appliedCount: applications.length }
+}
+
+export type MissingFillStrategy =
+  | 'median'
+  | 'mean'
+  | 'zero'
+  | 'mode'
+  | 'unknown'
+  | 'custom'
+
+export type DuplicateResolutionMode = 'mark' | 'keep-first' | 'keep-last'
+
+export interface DuplicateResolution {
+  problem: PrepProblem
+  fix: PrepFix
+  duplicateCount: number
+  duplicateGroups: number
+  conflictingGroups: number
+}
+
+function mostFrequentValue(values: unknown[]): unknown | undefined {
+  const counts = new Map<string, { value: unknown; count: number }>()
+  for (const value of values) {
+    if (isBlank(value)) continue
+    const key = distinctKey(value)
+    const current = counts.get(key)
+    if (current) current.count += 1
+    else counts.set(key, { value, count: 1 })
+  }
+  return [...counts.values()]
+    .sort((a, b) => b.count - a.count)[0]?.value
+}
+
+function resolveMissingFillValue(
+  dataset: Dataset,
+  column: DatasetColumn,
+  strategy: MissingFillStrategy,
+  customValue: string,
+): { value: unknown; label: string; caution: string } | null {
+  const values = dataset.rows
+    .map((row) => row[column.id])
+    .filter((value) => !isBlank(value))
+
+  if (strategy === 'unknown') {
+    const existing = new Set(values.map((value) => String(value).trim().toLowerCase()))
+    let label = 'Tidak diketahui'
+    if (existing.has(label.toLowerCase())) label = 'Tidak diketahui (kosong)'
+    while (existing.has(label.toLowerCase())) label += ' (data kosong)'
+    return {
+      value: label,
+      label,
+      caution: 'Label ini mempertahankan ketidakpastian; bukan tebakan nilai sebenarnya.',
+    }
+  }
+
+  if (strategy === 'mode') {
+    const value = mostFrequentValue(values)
+    if (value === undefined) return null
+    return {
+      value,
+      label: String(value),
+      caution: 'Modus dapat menggelembungkan kategori/nilai yang paling sering muncul. Pastikan distribusi dan konteksnya cocok.',
+    }
+  }
+
+  if (column.type === 'number') {
+    if (strategy === 'zero') {
+      return {
+        value: 0,
+        label: '0',
+        caution: 'Nol hanya benar bila kosong memang berarti tidak ada aktivitas/nilai, bukan belum diketahui.',
+      }
+    }
+    if (strategy === 'custom') {
+      const value = toNumber(customValue)
+      if (value === null) return null
+      return {
+        value,
+        label: value.toLocaleString('id-ID'),
+        caution: 'Nilai tetap harus didukung aturan bisnis; angka pengganti akan memengaruhi agregasi.',
+      }
+    }
+    const numeric = values
+      .map((value) => toNumber(value))
+      .filter((value): value is number => value !== null)
+    if (numeric.length < 3) return null
+    const value = strategy === 'median'
+      ? median(numeric)
+      : strategy === 'mean'
+        ? numeric.reduce((total, item) => total + item, 0) / numeric.length
+        : null
+    if (value === null) return null
+    return {
+      value,
+      label: value.toLocaleString('id-ID'),
+      caution: strategy === 'median'
+        ? 'Median lebih tahan pencilan, tetapi tetap mengubah distribusi. Gunakan hanya bila kehilangan data masuk akal untuk diimputasi.'
+        : 'Rata-rata sensitif terhadap pencilan dan dapat mengubah distribusi. Pastikan pola kehilangan data tidak sistematis.',
+    }
+  }
+
+  if (column.type === 'date') {
+    if (strategy !== 'custom') return null
+    const parsed = toDate(customValue)
+    if (!parsed) return null
+    const value = `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`
+    return {
+      value,
+      label: value,
+      caution: 'Tanggal tidak ditebak dari tanggal lain. Gunakan hanya bila tanggal pengganti diketahui dari sumber yang tepercaya.',
+    }
+  }
+
+  if (column.type === 'boolean') {
+    if (strategy !== 'custom') return null
+    const normalized = customValue.trim().toLowerCase()
+    if (normalized !== 'true' && normalized !== 'false') return null
+    const value = normalized === 'true'
+    return {
+      value,
+      label: value ? 'true' : 'false',
+      caution: 'Boolean dipaksa ke nilai yang dipilih. Pastikan nilai tersebut benar menurut aturan bisnis.',
+    }
+  }
+
+  if (strategy === 'custom') {
+    const value = customValue.trim()
+    if (!value) return null
+    return {
+      value,
+      label: value,
+      caution: 'Nilai teks yang sama akan diisikan ke seluruh sel kosong pada kolom ini.',
+    }
+  }
+
+  return null
+}
+
+/** Build a manually selected, previewable missing-value imputation action. */
+export function createMissingFillApplication(
+  dataset: Dataset,
+  columnId: string,
+  strategy: MissingFillStrategy,
+  customValue = '',
+): PrepApplication | null {
+  const column = dataset.columns.find((item) => item.id === columnId)
+  if (!column || column.nullCount === 0) return null
+  const problem = detectProblems(dataset).find((item) =>
+    item.code === 'nulls' && item.columnId === columnId,
+  )
+  if (!problem) return null
+
+  const resolved = resolveMissingFillValue(dataset, column, strategy, customValue)
+  if (!resolved) return null
+
+  const missingIndexes = dataset.rows
+    .map((row, index) => isBlank(row[columnId]) ? index : -1)
+    .filter((index) => index >= 0)
+  const missingPercent = Math.round((missingIndexes.length / Math.max(1, dataset.rowCount)) * 100)
+  const strategyLabel: Record<MissingFillStrategy, string> = {
+    median: 'Median',
+    mean: 'Rata-rata',
+    zero: 'Nol',
+    mode: 'Modus',
+    unknown: 'Tidak diketahui',
+    custom: 'Nilai manual',
+  }
+  const fix: PrepFix = {
+    id: `fill-${strategy}:${columnId}`,
+    label: `Isi ${missingIndexes.length} nilai kosong dengan ${resolved.label}`,
+    description: `${strategyLabel[strategy]} · ${resolved.caution}`,
+    recommended: false,
+    confirmation: {
+      title: `Konfirmasi pengisian “${column.displayName}”`,
+      message: `${missingIndexes.length} dari ${dataset.rowCount} baris kosong (${missingPercent}%) akan diisi dengan nilai “${resolved.label}”. ${resolved.caution} Nilai yang sudah terisi tidak diubah.`,
+      confirmLabel: 'Isi nilai yang dipilih',
+    },
+    preview: missingIndexes.slice(0, 5).map((index) => ({
+      before: 'Kosong',
+      after: resolved.label,
+      context: `Baris data ${index + 1} · ${column.displayName}`,
+    })),
+    transform: (rows, id) => rows.map((row) =>
+      isBlank(row[id]) ? { ...row, [id]: resolved.value } : row,
+    ),
+  }
+  return { problem, fix }
+}
+
+function duplicateKey(row: DatasetRow, columns: DatasetColumn[]): string {
+  return JSON.stringify(columns.map((column) => distinctKey(row[column.id])))
+}
+
+/** Preview a duplicate rule against checked key columns before user approves it. */
+export function createDuplicateResolution(
+  dataset: Dataset,
+  columnIds: string[],
+  mode: DuplicateResolutionMode,
+): DuplicateResolution | null {
+  const selectedColumns = dataset.columns.filter((column) => columnIds.includes(column.id))
+  if (selectedColumns.length === 0) return null
+
+  const groups = new Map<string, number[]>()
+  dataset.rows.forEach((row, index) => {
+    // Missing keys are not considered equal: otherwise all unkeyed records
+    // could be collapsed into one false duplicate group.
+    if (selectedColumns.some((column) => isBlank(row[column.id]))) return
+    const key = duplicateKey(row, selectedColumns)
+    const current = groups.get(key) ?? []
+    current.push(index)
+    groups.set(key, current)
+  })
+
+  const duplicateGroups = [...groups.entries()].filter(([, indexes]) => indexes.length > 1)
+  const duplicateCount = duplicateGroups.reduce((total, [, indexes]) => total + indexes.length - 1, 0)
+  if (duplicateCount === 0) return null
+
+  const allColumnsSelected = selectedColumns.length === dataset.columns.length
+  const problem: PrepProblem = {
+    id: allColumnsSelected ? 'duplicate-rows:configured-all' : 'duplicate-identifiers:configured',
+    code: allColumnsSelected ? 'duplicate-rows' : 'duplicate-identifiers',
+    title: allColumnsSelected ? 'Baris identik berdasarkan seluruh kolom' : 'Kunci duplikat berdasarkan kolom pilihan',
+    description: `${duplicateCount} record tambahan ditemukan pada ${duplicateGroups.length} kelompok berdasarkan ${selectedColumns.map((column) => column.displayName).join(', ')}. Baris dengan nilai kunci kosong dikecualikan.`,
+    affectedCount: duplicateCount,
+    priority: PRIORITY[allColumnsSelected ? 'duplicate-rows' : 'duplicate-identifiers'],
+    fixes: [],
+  }
+
+  const fullRowKey = (row: DatasetRow) => duplicateKey(row, dataset.columns)
+  const conflictingGroups = duplicateGroups.filter(([, indexes]) => {
+    const first = dataset.rows[indexes[0]]
+    return indexes.some((index) => fullRowKey(dataset.rows[index]) !== fullRowKey(first))
+  }).length
+  const preview = duplicateGroups.slice(0, 4).flatMap(([, indexes]) => {
+    const label = selectedColumns.map((column) => String(dataset.rows[indexes[0]][column.id])).join(' · ')
+    return indexes.slice(1, 3).map((index) => ({
+      before: `Record duplikat · kunci ${label}`,
+      after: mode === 'mark'
+        ? 'Ditandai sebagai duplikat; tidak ada record dihapus'
+        : mode === 'keep-first'
+          ? 'Dihapus; record pertama dipertahankan'
+          : 'Dipertahankan hanya bila ini record terakhir',
+      context: `Baris data ${index + 1}`,
+    }))
+  }).slice(0, 5)
+
+  const duplicateFlagIdBase = 'duplicate_flag'
+  const existingIds = new Set(dataset.columns.map((column) => column.id))
+  let duplicateFlagId = duplicateFlagIdBase
+  let suffix = 2
+  while (existingIds.has(duplicateFlagId)) {
+    duplicateFlagId = `${duplicateFlagIdBase}_${suffix++}`
+  }
+  const flagColumn: DatasetColumn = {
+    id: duplicateFlagId,
+    originalName: 'duplicate_flag',
+    displayName: 'Duplikat?',
+    type: 'boolean',
+    nullCount: 0,
+    distinctCount: 2,
+    sampleValues: [false, true],
+    inferenceConfidence: 1,
+    typeMismatchCount: 0,
+  }
+
+  const keepLabel = mode === 'mark'
+    ? 'Tandai baris duplikat tanpa menghapus'
+    : mode === 'keep-first'
+      ? 'Hapus duplikat, pertahankan yang pertama'
+      : 'Hapus duplikat, pertahankan yang terakhir'
+  const conflictWarning = conflictingGroups > 0
+    ? ` Ada ${conflictingGroups} kelompok yang memiliki nilai berbeda di kolom lain. Menghapus record dalam kelompok ini berisiko menghilangkan informasi yang berbeda.`
+    : ''
+  const fix: PrepFix = {
+    id: `resolve-duplicates:${mode}:${selectedColumns.map((column) => column.id).join(',')}`,
+    label: keepLabel,
+    description: `Kunci: ${selectedColumns.map((column) => column.displayName).join(', ')}. ${conflictWarning || 'Nilai kolom lain dalam setiap kelompok juga sama.'}`,
+    recommended: false,
+    confirmation: {
+      title: mode === 'mark' ? 'Tandai record yang memiliki kunci sama?' : 'Hapus record dengan kunci berulang?',
+      message: mode === 'mark'
+        ? `${duplicateCount} record tambahan pada ${duplicateGroups.length} kelompok akan ditandai pada kolom “Duplikat?”. Tidak ada baris yang dihapus.${conflictWarning}`
+        : `${duplicateCount} record tambahan pada ${duplicateGroups.length} kelompok akan dihapus dengan aturan ${mode === 'keep-first' ? 'pertahankan record pertama' : 'pertahankan record terakhir'}. Kunci yang dipakai: ${selectedColumns.map((column) => column.displayName).join(', ')}.${conflictWarning} Pastikan aturan keunikan ini benar untuk grain data Anda.`,
+      confirmLabel: mode === 'mark' ? 'Tambahkan penanda' : `Hapus ${duplicateCount} record`,
+      variant: mode === 'mark' ? 'default' : 'destructive',
+    },
+    preview,
+    newColumn: mode === 'mark' ? flagColumn : undefined,
+    transform: (rows) => {
+      if (mode === 'mark') {
+        const duplicateIndexes = new Set(duplicateGroups.flatMap(([, indexes]) => indexes))
+        return rows.map((row, index) => ({ ...row, [duplicateFlagId]: duplicateIndexes.has(index) }))
+      }
+      const retained = new Set<number>()
+      for (const [, indexes] of duplicateGroups) {
+        retained.add(mode === 'keep-first' ? indexes[0] : indexes[indexes.length - 1])
+      }
+      const duplicated = new Set(duplicateGroups.flatMap(([, indexes]) =>
+        indexes.filter((index) => !retained.has(index)),
+      ))
+      return rows.filter((_, index) => !duplicated.has(index))
+    },
+  }
+  problem.fixes = [fix]
+  return { problem, fix, duplicateCount, duplicateGroups: duplicateGroups.length, conflictingGroups }
 }

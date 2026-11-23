@@ -131,7 +131,10 @@ export async function duplicateStoredDashboard(
   }
 }
 
-export async function deleteStoredDashboard(dashboardId: string): Promise<void> {
+export async function deleteStoredDashboard(
+  dashboardId: string,
+  options: { preserveDataset?: boolean } = {},
+): Promise<void> {
   try {
     await db.transaction('rw', db.datasets, db.dashboards, async () => {
       const dashboard = await db.dashboards.get(dashboardId)
@@ -142,7 +145,7 @@ export async function deleteStoredDashboard(dashboardId: string): Promise<void> 
         .where('datasetId')
         .equals(dashboard.datasetId)
         .count()
-      if (remaining === 0) {
+      if (remaining === 0 && !options.preserveDataset) {
         await db.datasets.delete(dashboard.datasetId)
       }
     })

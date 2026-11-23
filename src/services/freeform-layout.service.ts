@@ -1,9 +1,63 @@
-import type { DashboardWidget, FreeformPos } from '@/domain/dashboard.types'
+import type { BentoPresetId, DashboardWidget, FreeformPos } from '@/domain/dashboard.types'
+import { BENTO_COLUMNS, composeBentoLayout } from './bento.service'
 
 export const FREEFORM_CANVAS_WIDTH = 1200
 export const FREEFORM_GRID_SIZE = 20
 const CANVAS_GUTTER = 20
 const WIDGET_GAP = 20
+
+/**
+ * Convert Bento layout coordinates (12-column grid) to pixel-based Freeform coordinates.
+ * This preserves the exact visual arrangement when switching layout modes.
+ */
+export function deriveFreeformFromBento(widgets: DashboardWidget[], preset: BentoPresetId = 'default'): DashboardWidget[] {
+  const placements = composeBentoLayout(widgets, preset)
+
+  // Canvas calculations: 1200px total width, 20px padding left/right -> 1160px grid area
+  const marginX = 20
+  const marginY = 20
+  const gapX = 16
+  const gapY = 16
+  const availableWidth = FREEFORM_CANVAS_WIDTH - marginX * 2
+  // 12 columns with 11 gaps
+  const colWidth = (availableWidth - (BENTO_COLUMNS - 1) * gapX) / BENTO_COLUMNS // ~82px
+
+  // Calculate cumulative row heights to position rows correctly
+  const maxRow = Math.max(...Array.from(placements.values()).map(p => p.rowStart + p.h - 1), 1)
+  const rowHeights: number[] = new Array(maxRow + 1).fill(120) // default 120px per row slot
+
+  // Measure actual height needed per row slot
+  for (const placement of placements.values()) {
+    const rowIdx = placement.rowStart
+    // KPI rows (h=1) take ~130px, Chart rows (h=3) take ~360px
+    const targetHeight = placement.h === 1 ? 130 : placement.h * 110 + (placement.h - 1) * gapY
+    const heightPerUnit = targetHeight / placement.h
+    for (let r = rowIdx; r < rowIdx + placement.h; r++) {
+      rowHeights[r] = Math.max(rowHeights[r] ?? 0, heightPerUnit)
+    }
+  }
+
+  // Compute row Y offsets
+  const rowYPositions: number[] = [marginY]
+  for (let r = 1; r <= maxRow; r++) {
+    const prevY = rowYPositions[r - 1] ?? marginY
+    const prevH = rowHeights[r] ?? 120
+    rowYPositions[r + 1] = prevY + prevH + gapY
+  }
+
+  return widgets.map((widget) => {
+    const placement = placements.get(widget.id)
+    if (!placement) return widget
+
+    const x = Math.round(marginX + (placement.colStart - 1) * (colWidth + gapX))
+    const y = Math.round(rowYPositions[placement.rowStart] ?? marginY)
+    const w = Math.round(placement.w * colWidth + (placement.w - 1) * gapX)
+    const h = Math.round(placement.h === 1 ? 130 : placement.h * 110 + (placement.h - 1) * gapY)
+
+    const freeformPos: FreeformPos = { x, y, w, h }
+    return { ...widget, freeformPos }
+  })
+}
 
 /**
  * Default dashboard mosaic inspired by the reference dashboard:
@@ -18,6 +72,8 @@ const DEFAULT_COLUMNS = [
 
 function defaultSize(widget: DashboardWidget, column: typeof DEFAULT_COLUMNS[number]): Pick<FreeformPos, 'w' | 'h'> {
   if (widget.kind === 'kpi') return { w: column.w, h: 140 }
+  if (widget.kind === 'textbox') return { w: column.w, h: 180 }
+  if (widget.kind === 'container') return { w: column.w, h: 300 }
 
   const chartHeights = {
     small: 240,
@@ -51,14 +107,19 @@ function columnBottom(column: typeof DEFAULT_COLUMNS[number], occupied: Freeform
  * while keeping the original widget order intact for editing and persistence.
  */
 function getPlacementOrder(widgets: DashboardWidget[]): DashboardWidget[] {
-  const charts = widgets.filter((widget) => widget.kind === 'chart' && !widget.freeformPos)
-  const kpis = widgets.filter((widget) => widget.kind === 'kpi' && !widget.freeformPos)
+  const unplaced = widgets.filter((widget) => !widget.freeformPos)
+  const charts = unplaced.filter((widget) => widget.kind === 'chart')
+  const kpis = unplaced.filter((widget) => widget.kind === 'kpi')
+  const others = unplaced.filter((widget) => widget.kind !== 'chart' && widget.kind !== 'kpi')
   const order: DashboardWidget[] = []
   const length = Math.max(charts.length, kpis.length)
 
   for (let index = 0; index < length; index += 1) {
     if (charts[index]) order.push(charts[index]!)
     if (kpis[index]) order.push(kpis[index]!)
+  }
+  for (const item of others) {
+    order.push(item)
   }
   return order
 }

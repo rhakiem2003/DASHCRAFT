@@ -25,9 +25,11 @@ interface PasswordPending {
 export function SourceLinkPanel({
   dataset,
   onRefreshed,
+  compact = false,
 }: {
   dataset: Dataset
   onRefreshed: (dataset: Dataset) => void
+  compact?: boolean
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [refreshing, setRefreshing] = useState(false)
@@ -127,8 +129,8 @@ export function SourceLinkPanel({
   }
 
   return (
-    <div className="rounded-xl border bg-card p-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className={compact ? 'h-full rounded-xl border bg-card p-3' : 'rounded-xl border bg-card p-4'}>
+      <div className={compact ? 'flex h-full min-w-0 flex-col justify-between gap-2' : 'flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between'}>
         <div className="flex min-w-0 items-start gap-3">
           <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-soft text-brand">
             {linked ? <Link2 className="size-4" /> : <RefreshCw className="size-4" />}
@@ -137,7 +139,7 @@ export function SourceLinkPanel({
             <p className="text-sm font-semibold">
               {linked ? 'Data tertaut ke file sumber' : 'Perbarui data tanpa impor ulang'}
             </p>
-            <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
+            <p className={compact ? 'mt-0.5 line-clamp-3 text-[11px] leading-relaxed text-muted-foreground' : 'mt-0.5 text-xs leading-relaxed text-muted-foreground'}>
               {linked
                 ? `Tertaut · ${dataset.sourceHandle?.name ?? dataset.sourceFileName}. Klik perbarui untuk membaca isi file terbaru — kolom, nama, dan dashboard Anda tetap sama.`
                 : linkSupported
@@ -146,7 +148,7 @@ export function SourceLinkPanel({
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <div className={compact ? 'flex shrink-0 flex-wrap items-center gap-1.5' : 'flex shrink-0 flex-wrap items-center gap-2'}>
           {linked ? (
             <>
               <Button size="sm" onClick={handleRefreshLinked} disabled={refreshing}>

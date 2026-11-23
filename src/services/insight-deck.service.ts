@@ -24,6 +24,7 @@ export interface InsightDeckData {
   totalFindings: number
   onStart: () => void
   onResetFilters: () => void
+  onSaveInsightEdit?: (insightId: string, content: string) => Promise<boolean>
 }
 
 export const INSIGHT_SLIDE_ICONS = {
@@ -33,6 +34,15 @@ export const INSIGHT_SLIDE_ICONS = {
   visual: BarChart3,
   closing: CheckCircle2,
 } as const
+
+/** Stable override key tied to the generated finding content, not its slide position. */
+export function insightOverrideId(generatedText: string): string {
+  let hash = 2166136261
+  for (let index = 0; index < generatedText.length; index += 1) {
+    hash = Math.imul(hash ^ generatedText.charCodeAt(index), 16777619)
+  }
+  return `finding-${(hash >>> 0).toString(36)}`
+}
 
 export const INSIGHT_SLIDE_KIND_LABELS: Record<InsightSlide['kind'], string> = {
   cover: 'Sampul',
@@ -55,24 +65,72 @@ export const CHART_TYPE_LABELS: Record<ChartType, string> = {
   table: 'Tabel',
 }
 
-export function buildInsightSlides(dashboard: Dashboard, dataset: Dataset): InsightSlide[] {
-  const columns = dataset.columns
-  const charts = dashboard.widgets.filter((widget): widget is ChartWidgetConfig => widget.kind === 'chart' && widget.visible)
-  const insights = buildAutoInsights(dataset)
-
-  function sourceForInsight(insight: string): ChartWidgetConfig | null {
-    const normalized = insight.toLocaleLowerCase('id-ID')
-    return charts.find((chart) => [chart.title, chart.categoryFieldId, chart.valueFieldId]
-      .some((fieldId) => {
-        const field = columns.find((column) => column.id === fieldId)
-        return field && (normalized.includes(field.displayName.toLocaleLowerCase('id-ID')) || normalized.includes(field.originalName.toLocaleLowerCase('id-ID')))
-      })) ?? null
+/**
+ * Match only a chart whose category axis represents the finding dimension.
+ * A metric appearing in the finding (for example Sales) is not enough to
+ * claim that a monthly chart is evidence for a city or product comparison.
+ */
+export function findInsightSourceChart(
+  insight: string,
+  columns: Dataset['columns'],
+  charts: ChartWidgetConfig[],
+): ChartWidgetConfig | null {
+  const headline = (insight.split('\n').find((line) => line.startsWith('Temuan:')) ?? insight.split('\n')[0] ?? '')
+    .replace(/^Temuan:\s*/, '').trim()
+  const dimensionPrefix = headline.match(/^([^:]{1,80}):\s/)
+  if (dimensionPrefix) {
+    const dimensionName = dimensionPrefix[1]!.trim().toLocaleLowerCase('id-ID')
+    const dimension = columns.find((column) =>
+      column.type === 'text' && [column.displayName, column.originalName]
+        .some((name) => name.toLocaleLowerCase('id-ID') === dimensionName),
+    )
+    if (dimension) return charts.find((chart) => chart.categoryFieldId === dimension.id) ?? null
   }
 
+  const dateColumn = columns.find((column) => column.type === 'date')
+  const dateLikeFinding = Boolean(dateColumn && (
+    headline.toLocaleLowerCase('id-ID').includes(dateColumn.displayName.toLocaleLowerCase('id-ID')) ||
+    headline.toLocaleLowerCase('id-ID').includes(dateColumn.originalName.toLocaleLowerCase('id-ID')) ||
+    /\b(?:jan|feb|mar|apr|mei|jun|jul|agu|sep|okt|nov|des)\b|\b20\d{2}-\d{2}\b|\bperiode\b/i.test(headline)
+  ))
+  if (dateColumn && dateLikeFinding) {
+    return charts.find((chart) => chart.categoryFieldId === dateColumn.id) ?? null
+  }
+
+  return null
+}
+
+function findingNavigationLabel(insight: string, position: number): string {
+  const headline = (insight.split('\n').find((line) => line.startsWith('Temuan:')) ?? insight.split('\n')[0] ?? '')
+    .replace(/^Temuan:\s*/, '').trim()
+  const dimensionDriver = headline.match(/^([^:]{1,40}):\s*([^.!]+?)(?:\s+menjadi pendorong|\s+mengalami penurunan terbesar|\s+memiliki nilai)/)
+  if (dimensionDriver) {
+    const segmentLabel = dimensionDriver[2]!.trim()
+    const kind = /menjadi pendorong|mengalami penurunan terbesar/i.test(headline) ? 'Driver' : 'Top'
+    return (segmentLabel + ' · ' + kind).slice(0, 30)
+  }
+  if (/baris lengkap|sel kosong/i.test(headline)) return 'Kualitas data'
+  if (/harga rata-rata/i.test(headline)) return 'Harga rata-rata'
+  if (/unit terukur/i.test(headline)) return 'Total Quantity'
+  if (/\b(?:sales|revenue) terukur/i.test(headline)) return 'Total Sales'
+  if (/mencakup/.test(headline)) return 'Rentang tanggal'
+  const outlier = headline.match(/nilai\s+(.+?)\s+berada di luar batas/i)
+  if (outlier) return ('Outlier ' + outlier[1]!.trim()).slice(0, 30)
+  if (/\b(?:naik|turun|berubah)\b/i.test(headline)) return 'Tren penjualan'
+  return 'Temuan ' + String(position + 1)
+}
+
+export function buildInsightSlides(dashboard: Dashboard, dataset: Dataset, analysisRows: DatasetRow[] = dataset.rows): InsightSlide[] {
+  const columns = dataset.columns
+  const charts = dashboard.widgets.filter((widget): widget is ChartWidgetConfig => widget.kind === 'chart' && widget.visible)
+  const insights = buildAutoInsights({ ...dataset, rows: analysisRows, rowCount: analysisRows.length })
+
   const slides: InsightSlide[] = [{ kind: 'cover', id: 'cover', label: dashboard.name }]
-  insights.forEach((text, position) => {
-    const chart = sourceForInsight(text)
-    slides.push({ kind: 'finding', id: `finding-${position}`, label: chart?.title ?? `Temuan ${position + 1}`, number: position + 1, text, chart })
+  insights.forEach((generatedText, position) => {
+    const id = insightOverrideId(generatedText)
+    const text = dashboard.insightEdits?.[id] ?? generatedText
+    const chart = findInsightSourceChart(generatedText, columns, charts)
+    slides.push({ kind: 'finding', id, label: chart?.title ?? findingNavigationLabel(generatedText, position), number: position + 1, text, chart })
   })
   slides.push({ kind: 'advice', id: 'advice', label: 'Saran & AI' })
   charts.forEach((chart) => slides.push({ kind: 'visual', id: `visual-${chart.id}`, label: chart.title, chart }))
@@ -84,8 +142,10 @@ export function insightSlideSnippet(slide: InsightSlide): string {
   switch (slide.kind) {
     case 'cover':
       return 'Sampul presentasi, KPI utama, dan konteks dataset.'
-    case 'finding':
-      return slide.text
+    case 'finding': {
+      const headline = slide.text.match(/^Temuan:\s*(.+)$/m)?.[1]
+      return headline ?? slide.text.split('\n')[0] ?? 'Temuan analisis'
+    }
     case 'advice':
       return 'Insight otomatis dan saran AI dengan grafik konteks.'
     case 'visual':

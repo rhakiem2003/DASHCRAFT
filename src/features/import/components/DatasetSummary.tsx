@@ -1,8 +1,16 @@
+import { Eye } from 'lucide-react'
 import type { Dataset } from '@/domain/dataset.types'
+import { Button } from '@/components/ui/button'
 import { formatNumber } from '@/lib/formatters'
 import { cn } from '@/lib/utils'
 
-export function DatasetSummary({ dataset }: { dataset: Dataset }) {
+export function DatasetSummary({
+  dataset,
+  onPreview,
+}: {
+  dataset: Dataset
+  onPreview: () => void
+}) {
   const blankCells = dataset.columns.reduce((total, column) => total + column.nullCount, 0)
   const mismatchCells = dataset.columns.reduce((total, column) => total + column.typeMismatchCount, 0)
   const totalCells = Math.max(1, dataset.rowCount * dataset.columns.length)
@@ -17,7 +25,7 @@ export function DatasetSummary({ dataset }: { dataset: Dataset }) {
   ]
 
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
       {stats.map((stat) => (
         <div key={stat.label} className="rounded-xl border bg-card px-4 py-3">
           <p className="text-xs text-muted-foreground">{stat.label}</p>
@@ -32,6 +40,20 @@ export function DatasetSummary({ dataset }: { dataset: Dataset }) {
           ) : null}
         </div>
       ))}
+      <Button
+        type="button"
+        variant="outline"
+        onClick={onPreview}
+        className="h-full min-h-[92px] flex-col items-start justify-center gap-1 rounded-xl border-brand/30 bg-brand-soft/20 px-4 py-3 text-left shadow-sm hover:border-brand hover:bg-brand-soft/50"
+      >
+        <span className="flex items-center gap-2 text-sm font-semibold text-foreground">
+          <Eye className="size-4 text-brand" />
+          Preview data
+        </span>
+        <span className="text-[11px] font-normal leading-snug text-muted-foreground">
+          Lihat isi tabel dan nilai setiap kolom
+        </span>
+      </Button>
     </div>
   )
 }

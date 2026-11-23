@@ -36,5 +36,6 @@ export function toDomainDashboard(stored: StoredDashboard): Dashboard {
     filters: stored.filters,
     background: stored.background,
     layout: stored.layout,
+    insightEdits: stored.insightEdits,
   }
 }

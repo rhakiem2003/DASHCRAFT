@@ -1,6 +1,7 @@
 import type { ChartWidgetConfig, Dashboard, KpiWidgetConfig } from '@/domain/dashboard.types'
 import type { Dataset, DatasetColumn } from '@/domain/dataset.types'
 import { chartUsesSeries } from './widget-validation'
+import { composeBentoLayout } from './bento.service'
 
 const CHART_COLORS = ['#1d4ed8', '#60a5fa', '#f97316', '#7c3aed', '#0e7490', '#dc2626', '#0891b2', '#65a30d', '#c026d3', '#475569']
 
@@ -91,16 +92,35 @@ function generateDateBucketCall(widget: ChartWidgetConfig, columns: DatasetColum
   return `    PrepareDateBucket wsData, ${vbaString(category.originalName)}, ${vbaString(category.displayName)}, ${vbaString(helperName)}, ${vbaString(widget.dateGroup)}`
 }
 
-function generateKpiCall(widget: KpiWidgetConfig, columns: DatasetColumn[], order: number): string {
+function widgetFrame(widget: Dashboard['widgets'][number], placements: Map<string, { w: number; h: number; colStart: number; rowStart: number }>): { left: number; top: number; width: number; height: number } {
+  const placement = placements.get(widget.id)
+  const cellWidth = (826 - 11 * 14) / 12
+  if (placement) {
+    return {
+      left: 250 + (placement.colStart - 1) * (cellWidth + 14),
+      top: 236 + (placement.rowStart - 1) * (104 + 14),
+      width: placement.w * cellWidth + (placement.w - 1) * 14,
+      height: placement.h * 104 + (placement.h - 1) * 14,
+    }
+  }
+  if (widget.freeformPos) return { left: 250 + widget.freeformPos.x, top: 236 + widget.freeformPos.y, width: widget.freeformPos.w, height: widget.freeformPos.h }
+  return { left: 250, top: 236, width: 826, height: widget.kind === 'kpi' ? 104 : 326 }
+}
+
+function frameArgs(frame: { left: number; top: number; width: number; height: number }): string {
+  return [frame.left, frame.top, frame.width, frame.height].map((value) => String(Math.round(value * 10) / 10)).join(', ')
+}
+
+function generateKpiCall(widget: KpiWidgetConfig, columns: DatasetColumn[], order: number, frame: { left: number; top: number; width: number; height: number }): string {
   const field = findColumn(columns, widget.fieldId)
   const secondary = findColumn(columns, widget.secondaryFieldId)
   const comparison = widget.comparisonType === 'target' ? vbaNumber(widget.comparisonValue) : '0'
   const primaryName = field?.originalName ?? field?.displayName ?? (widget.metric === 'count' ? 'DC_RowCount' : '')
   const primaryAlt = field?.displayName ?? (widget.metric === 'count' ? 'DC_RowCount' : '')
-  return `    AddKpiLive wsDash, wsData, wsPivot, cache, ${vbaString(`DC_KPI_Pivot_${order}`)}, ${vbaString(widget.title)}, ${vbaString(widget.metric)}, ${vbaString(primaryName)}, ${vbaString(primaryAlt)}, ${vbaString(secondary?.originalName ?? '')}, ${vbaString(secondary?.displayName ?? '')}, ${formatCode(widget)}, ${order - 1}, ${comparison}, ${colorNumber(CHART_COLORS[(order - 1) % CHART_COLORS.length])}`
+  return `    AddKpiLive wsDash, wsData, wsPivot, cache, ${vbaString(`DC_KPI_Pivot_${order}`)}, ${vbaString(widget.title)}, ${vbaString(widget.metric)}, ${vbaString(primaryName)}, ${vbaString(primaryAlt)}, ${vbaString(secondary?.originalName ?? '')}, ${vbaString(secondary?.displayName ?? '')}, ${formatCode(widget)}, ${order - 1}, ${comparison}, ${colorNumber(CHART_COLORS[(order - 1) % CHART_COLORS.length])}, ${frameArgs(frame)}`
 }
 
-function generateChartCall(widget: ChartWidgetConfig, columns: DatasetColumn[], index: number): string {
+function generateChartCall(widget: ChartWidgetConfig, columns: DatasetColumn[], index: number, frame: { left: number; top: number; width: number; height: number }): string {
   const category = findColumn(columns, widget.categoryFieldId)
   const value = findColumn(columns, widget.valueFieldId)
   const series = chartUsesSeries(widget.chartType) ? findColumn(columns, widget.seriesFieldId) : undefined
@@ -109,7 +129,7 @@ function generateChartCall(widget: ChartWidgetConfig, columns: DatasetColumn[], 
   const dateBucket = dateBucketName(widget, columns, index)
   const categoryName = dateBucket ?? category?.originalName ?? category?.displayName ?? ''
   const categoryAlt = dateBucket ?? category?.displayName ?? ''
-  return `    AddChart wsDash, wsPivot, cache, ${vbaString(pivotName)}, ${vbaString(chartName)}, ${vbaString(widget.title)}, ${vbaString(categoryName)}, ${vbaString(categoryAlt)}, ${vbaString(value?.originalName ?? '')}, ${vbaString(value?.displayName ?? '')}, ${vbaString(series?.originalName ?? '')}, ${vbaString(series?.displayName ?? '')}, ${vbaString(widget.aggregation)}, ${aggregationCode(widget)}, ${chartTypeCode(widget)}, ${index}, ${colorNumber(CHART_COLORS[index % CHART_COLORS.length])}`
+  return `    AddChart wsDash, wsPivot, cache, ${vbaString(pivotName)}, ${vbaString(chartName)}, ${vbaString(widget.title)}, ${vbaString(categoryName)}, ${vbaString(categoryAlt)}, ${vbaString(value?.originalName ?? '')}, ${vbaString(value?.displayName ?? '')}, ${vbaString(series?.originalName ?? '')}, ${vbaString(series?.displayName ?? '')}, ${vbaString(widget.aggregation)}, ${aggregationCode(widget)}, ${chartTypeCode(widget)}, ${index}, ${colorNumber(CHART_COLORS[index % CHART_COLORS.length])}, ${frameArgs(frame)}`
 }
 
 function generateDashboardFilterCall(
@@ -126,16 +146,16 @@ function generateDashboardFilterCall(
 }
 
 export function buildExcelVbaModule(dashboard: Dashboard, dataset: Dataset): string {
-  const visibleWidgets = dashboard.widgets.filter((widget) => widget.visible).sort((a, b) => a.order - b.order)
+  const visibleWidgets = dashboard.widgets.filter((widget): widget is KpiWidgetConfig | ChartWidgetConfig => widget.visible && (widget.kind === 'kpi' || widget.kind === 'chart')).sort((a, b) => a.order - b.order)
   const kpis = visibleWidgets.filter((widget): widget is KpiWidgetConfig => widget.kind === 'kpi')
   const charts = visibleWidgets.filter((widget): widget is ChartWidgetConfig => widget.kind === 'chart')
   if (dataset.columns.length === 0) throw new Error('Dataset has no columns to use in the Excel VBA export.')
   if (visibleWidgets.length === 0) throw new Error('Add at least one visible dashboard visual before exporting VBA.')
 
-  const calls = [
-    ...kpis.map((widget, index) => generateKpiCall(widget, dataset.columns, index + 1)),
-    ...charts.map((widget, index) => generateChartCall(widget, dataset.columns, index)),
-  ].join('\n')
+  const placements = dashboard.layout?.mode === 'freeform' ? new Map() : composeBentoLayout(visibleWidgets, dashboard.layout?.preset ?? 'default')
+  const calls = visibleWidgets.map((widget) => widget.kind === 'kpi'
+    ? generateKpiCall(widget, dataset.columns, kpis.findIndex((item) => item.id === widget.id) + 1, widgetFrame(widget, placements))
+    : generateChartCall(widget, dataset.columns, charts.findIndex((item) => item.id === widget.id), widgetFrame(widget, placements))).join('\n')
   const dateBucketCalls = charts
     .map((widget, index) => generateDateBucketCall(widget, dataset.columns, index))
     .filter((call): call is string => call !== undefined)
@@ -173,6 +193,7 @@ Private Const DC_KPI_TOP As Double = 236
 Private Const DC_KPI_ROWS As Long = ${Math.ceil(kpis.length / 4)}
 Private Const DC_CHART_W As Double = 406
 Private Const DC_CHART_H As Double = 290
+Private Const DC_CARD_RADIUS As Double = 12
 
 Public Sub BuildDashcraftDashboard()
     On Error GoTo BuildFailed
@@ -433,21 +454,17 @@ Private Sub BuildDashboardShell(ByVal wsDash As Worksheet, ByVal dashboardTitle 
     End If
 End Sub
 
-Private Sub DrawKpiCard(ByVal wsDash As Worksheet, ByVal valueCell As Range, ByVal title As String, ByVal metric As String, ByVal fieldName As String, ByVal secondaryName As String, ByVal position As Long, ByVal accentColor As Long)
-    Dim leftPos As Double
-    Dim topPos As Double
+Private Sub DrawKpiCard(ByVal wsDash As Worksheet, ByVal valueCell As Range, ByVal title As String, ByVal metric As String, ByVal fieldName As String, ByVal secondaryName As String, ByVal position As Long, ByVal accentColor As Long, ByVal leftPos As Double, ByVal topPos As Double, ByVal cardWidth As Double, ByVal cardHeight As Double)
     Dim card As Shape
     Dim icon As Shape
     Dim valueBox As Shape
     Dim glyph As String
     Dim caption As String
     Dim cardIndex As String
-    leftPos = DC_MAIN_LEFT + (position Mod 4) * (DC_KPI_W + DC_GAP)
-    topPos = DC_KPI_TOP + (position \\ 4) * (DC_KPI_H + DC_GAP)
     cardIndex = CStr(position + 1)
-    Set card = AddCard(wsDash, "DC_KPI_" & cardIndex, leftPos, topPos, DC_KPI_W, DC_KPI_H)
-    card.Line.ForeColor.RGB = accentColor
-    card.Line.Weight = 1.25
+    Set card = AddCard(wsDash, "DC_KPI_" & cardIndex, leftPos, topPos, cardWidth, cardHeight)
+    card.Line.ForeColor.RGB = DCBorder()
+    card.Line.Weight = 0.8
     Select Case LCase$(metric)
         Case "count"
             glyph = "#"
@@ -497,8 +514,8 @@ Private Sub DrawKpiCard(ByVal wsDash As Worksheet, ByVal valueCell As Range, ByV
         .VerticalAnchor = msoAnchorMiddle
     End With
 
-    AddLabel wsDash, "DC_KPI_Title_" & cardIndex, title, leftPos + 52, topPos + 18, DC_KPI_W - 64, 24, 10, True, RGB(71, 85, 105)
-    Set valueBox = wsDash.Shapes.AddTextbox(msoTextOrientationHorizontal, leftPos + 14, topPos + 50, DC_KPI_W - 28, 28)
+    AddLabel wsDash, "DC_KPI_Title_" & cardIndex, title, leftPos + 52, topPos + 18, cardWidth - 66, 24, 10, True, RGB(71, 85, 105)
+    Set valueBox = wsDash.Shapes.AddTextbox(msoTextOrientationHorizontal, leftPos + 14, topPos + 50, cardWidth - 28, 28)
     valueBox.Name = "DC_KPI_Value_" & cardIndex
     valueBox.TextFrame2.MarginLeft = 0
     valueBox.TextFrame2.MarginTop = 0
@@ -510,10 +527,10 @@ Private Sub DrawKpiCard(ByVal wsDash As Worksheet, ByVal valueCell As Range, ByV
     valueBox.TextFrame2.TextRange.Font.Fill.ForeColor.RGB = DCNavy()
     valueBox.Line.Visible = msoFalse
     valueBox.Fill.Visible = msoFalse
-    AddLabel wsDash, "DC_KPI_Caption_" & cardIndex, caption, leftPos + 14, topPos + 82, DC_KPI_W - 28, 16, 8, False, DCMuted()
+    AddLabel wsDash, "DC_KPI_Caption_" & cardIndex, caption, leftPos + 14, topPos + 82, cardWidth - 28, 16, 8, False, DCMuted()
 End Sub
 
-Private Sub AddKpiLive(ByVal wsDash As Worksheet, ByVal wsData As Worksheet, ByVal wsPivot As Worksheet, ByVal cache As PivotCache, ByVal pivotName As String, ByVal title As String, ByVal metric As String, ByVal fieldName As String, ByVal fieldAlt As String, ByVal secondaryName As String, ByVal secondaryAlt As String, ByVal numberFormat As String, ByVal position As Long, ByVal target As Double, ByVal accentColor As Long)
+Private Sub AddKpiLive(ByVal wsDash As Worksheet, ByVal wsData As Worksheet, ByVal wsPivot As Worksheet, ByVal cache As PivotCache, ByVal pivotName As String, ByVal title As String, ByVal metric As String, ByVal fieldName As String, ByVal fieldAlt As String, ByVal secondaryName As String, ByVal secondaryAlt As String, ByVal numberFormat As String, ByVal position As Long, ByVal target As Double, ByVal accentColor As Long, ByVal cardLeft As Double, ByVal cardTop As Double, ByVal cardWidth As Double, ByVal cardHeight As Double)
     Dim fieldCol As Long
     Dim secondCol As Long
     Dim result As Double
@@ -580,7 +597,7 @@ Private Sub AddKpiLive(ByVal wsDash As Worksheet, ByVal wsData As Worksheet, ByV
     valueCell.Font.Bold = True
     valueCell.Font.Color = RGB(15, 35, 81)
     valueCell.EntireColumn.Hidden = True
-    DrawKpiCard wsDash, valueCell, title, metric, fieldAlt, secondaryAlt, position, accentColor
+    DrawKpiCard wsDash, valueCell, title, metric, fieldAlt, secondaryAlt, position, accentColor, cardLeft, cardTop, cardWidth, cardHeight
 End Sub
 
 Private Sub AddDashboardFilter(ByVal wsDash As Worksheet, ByVal wsPivot As Worksheet, ByVal sourcePivotName As String, ByVal fieldName As String, ByVal caption As String, ByVal cacheName As String, ByVal position As Long, ByVal isTimeline As Boolean)
@@ -610,14 +627,14 @@ Private Sub AddDashboardFilter(ByVal wsDash As Worksheet, ByVal wsPivot As Works
         On Error Resume Next
         If slicerCache.SlicerCacheType = xlTimeline Then
             slicer.TimelineViewState.Level = xlTimelineLevelMonths
-            slicer.Style = "TimeSlicerStyleLight1"
+            slicer.Style = "TimeSlicerStyleDark1"
         End If
         On Error GoTo 0
     Else
         Set slicerCache = ThisWorkbook.SlicerCaches.Add2(sourcePivot, fieldName, cacheName, xlSlicer)
         Set slicer = slicerCache.Slicers.Add(wsDash, , cacheName & "_UI", caption, 136 + position * 236, 16, 192, 220)
         On Error Resume Next
-        slicer.Style = "SlicerStyleLight1"
+        slicer.Style = "SlicerStyleDark1"
         slicer.NumberOfColumns = 1
         slicer.RowHeight = 24
         On Error GoTo 0
@@ -627,7 +644,7 @@ Private Sub AddDashboardFilter(ByVal wsDash As Worksheet, ByVal wsPivot As Works
     Next connectedPivot
 End Sub
 
-Private Sub AddChart(ByVal wsDash As Worksheet, ByVal wsPivot As Worksheet, ByVal cache As PivotCache, ByVal pivotName As String, ByVal chartName As String, ByVal title As String, ByVal categoryName As String, ByVal categoryAlt As String, ByVal valueName As String, ByVal valueAlt As String, ByVal seriesName As String, ByVal seriesAlt As String, ByVal aggregationName As String, ByVal aggregation As XlConsolidationFunction, ByVal chartType As Long, ByVal position As Long, ByVal accentColor As Long)
+Private Sub AddChart(ByVal wsDash As Worksheet, ByVal wsPivot As Worksheet, ByVal cache As PivotCache, ByVal pivotName As String, ByVal chartName As String, ByVal title As String, ByVal categoryName As String, ByVal categoryAlt As String, ByVal valueName As String, ByVal valueAlt As String, ByVal seriesName As String, ByVal seriesAlt As String, ByVal aggregationName As String, ByVal aggregation As XlConsolidationFunction, ByVal chartType As Long, ByVal position As Long, ByVal accentColor As Long, ByVal cardLeft As Double, ByVal cardTop As Double, ByVal cardWidth As Double, ByVal cardHeight As Double)
     Dim pt As PivotTable
     Dim chartObject As ChartObject
     Dim categoryCol As Long
@@ -644,7 +661,8 @@ Private Sub AddChart(ByVal wsDash As Worksheet, ByVal wsPivot As Worksheet, ByVa
     categoryName = ActualHeader(GetSheet("Data"), categoryName, categoryAlt)
     If valueCol > 0 Then valueName = ActualHeader(GetSheet("Data"), valueName, valueAlt)
     If seriesCol > 0 Then seriesName = ActualHeader(GetSheet("Data"), seriesName, seriesAlt)
-    rowTop = 1 + position * 36
+    ' Place each PivotTable below the actual previous table height; category counts vary by dataset.
+    rowTop = wsPivot.Cells(wsPivot.Rows.Count, 1).End(xlUp).Row + 3
     Set pt = cache.CreatePivotTable(TableDestination:=wsPivot.Cells(rowTop, 1), TableName:=pivotName)
     With pt
         .ManualUpdate = True
@@ -662,9 +680,10 @@ Private Sub AddChart(ByVal wsDash As Worksheet, ByVal wsPivot As Worksheet, ByVa
         .ManualUpdate = False
         .RefreshTable
     End With
-    leftPos = DC_MAIN_LEFT + (position Mod 2) * (DC_CHART_W + DC_GAP)
-    topPos = DC_KPI_TOP + DC_KPI_ROWS * (DC_KPI_H + DC_GAP) + (position \\ 2) * (DC_CHART_H + DC_GAP)
-    Set chartObject = wsDash.ChartObjects.Add(leftPos, topPos, DC_CHART_W, DC_CHART_H)
+    leftPos = cardLeft
+    topPos = cardTop
+    AddCard wsDash, chartName & "_Card", leftPos, topPos, cardWidth, cardHeight
+    Set chartObject = wsDash.ChartObjects.Add(leftPos + 10, topPos + 10, cardWidth - 20, cardHeight - 20)
     chartObject.Name = chartName
     With chartObject.Chart
         .SetSourceData Source:=pt.TableRange1
@@ -678,9 +697,7 @@ Private Sub AddChart(ByVal wsDash As Worksheet, ByVal wsPivot As Worksheet, ByVa
         .HasLegend = (seriesCol > 0 Or chartType = 5)
         .ChartArea.Format.Fill.Solid
         .ChartArea.Format.Fill.ForeColor.RGB = RGB(255, 255, 255)
-        .ChartArea.Format.Line.Visible = msoTrue
-        .ChartArea.Format.Line.ForeColor.RGB = DCBorder()
-        .ChartArea.Format.Line.Weight = 1
+        .ChartArea.Format.Line.Visible = msoFalse
         If .SeriesCollection.Count > 0 And chartType = 4 Then
             .SeriesCollection(1).Format.Line.ForeColor.RGB = accentColor
             .SeriesCollection(1).Format.Line.Weight = 2.5

@@ -19,6 +19,9 @@ const KPI_KEYS = [
   'comparisonValueA', 'comparisonValueB', 'comparisonDateGroup',
 ] as const
 
+const TEXTBOX_KEYS = ['content', 'fontSize', 'textAlign'] as const
+const CONTAINER_KEYS = ['label', 'borderStyle', 'bgColor'] as const
+
 const CHART_KEYS = [
   'chartType', 'colorMode', 'categoryFieldId', 'valueFieldId', 'aggregation',
   'dateGroup', 'sort', 'limit', 'seriesFieldId', 'stackMode',
@@ -40,6 +43,9 @@ const ENUM_VALUES: Record<string, readonly string[]> = {
   stackMode: ['clustered', 'stacked'],
   layoutSize: ['small', 'medium', 'large', 'wide', 'tall'],
   comparisonType: ['none', 'period', 'category', 'segment', 'target'],
+  fontSize: ['sm', 'base', 'lg', 'xl', '2xl'],
+  textAlign: ['left', 'center', 'right'],
+  borderStyle: ['solid', 'dashed', 'subtle'],
 }
 
 const NUMBER_KEYS = new Set(['limit', 'comparisonValue'])
@@ -71,17 +77,19 @@ export function applyWidgetJson(
   }
   const raw = parsed as Record<string, unknown>
   if (raw.kind !== undefined && raw.kind !== current.kind) {
-    return fail(`Jenis widget tidak dapat diubah lewat kode (saat ini "${current.kind === 'kpi' ? 'KPI' : 'grafik'}"). Buat widget baru bila perlu jenis lain.`)
+    const kindLabel = current.kind === 'kpi' ? 'KPI' : current.kind === 'chart' ? 'grafik' : current.kind === 'textbox' ? 'textbox' : 'container'
+    return fail(`Jenis widget tidak dapat diubah lewat kode (saat ini "${kindLabel}"). Buat widget baru bila perlu jenis lain.`)
   }
 
   const next: Record<string, unknown> = { ...current }
-  const allowedKeys = [...BASE_KEYS, ...(current.kind === 'kpi' ? KPI_KEYS : CHART_KEYS)]
+  const kindKeys = current.kind === 'kpi' ? KPI_KEYS : current.kind === 'chart' ? CHART_KEYS : current.kind === 'textbox' ? TEXTBOX_KEYS : CONTAINER_KEYS
+  const allowedKeys = [...BASE_KEYS, ...kindKeys]
 
   for (const key of allowedKeys) {
     if (!(key in raw)) continue
     const value = raw[key]
     if (value === undefined || value === null) {
-      if (REQUIRED_KEYS.has(key)) {
+      if (REQUIRED_KEYS.has(key) || (current.kind === 'textbox' && key === 'content')) {
         return fail(`"${key}" wajib ada dan tidak boleh null.`)
       }
       delete next[key]
@@ -118,9 +126,14 @@ export function applyWidgetJson(
   }
 
   const widget = next as unknown as DashboardWidget
-  const problems = widget.kind === 'kpi'
-    ? validateKpiConfig(widget, columns)
-    : validateChartConfig(widget, columns)
-  if (problems.length > 0) return fail(problems[0]!)
+  if (widget.kind === 'kpi') {
+    const problems = validateKpiConfig(widget, columns)
+    if (problems.length > 0) return fail(problems[0]!)
+  } else if (widget.kind === 'chart') {
+    const problems = validateChartConfig(widget, columns)
+    if (problems.length > 0) return fail(problems[0]!)
+  } else if (widget.kind === 'textbox' && typeof widget.content !== 'string') {
+    return fail('Konten textbox harus berupa teks.')
+  }
   return { ok: true, widget }
 }

@@ -280,6 +280,8 @@ function createMeasureCatalog(
       continue
     }
 
+    if (widget.kind !== 'chart') continue
+
     const primary = metricMeasure(widget.aggregation, widget.valueFieldId, widget.title)
     widgetMeasures.set(widget.id, primary)
     if (widget.secondaryValueFieldId) {
