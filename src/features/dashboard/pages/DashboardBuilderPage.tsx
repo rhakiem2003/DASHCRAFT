@@ -12,7 +12,6 @@ import { DashboardActionSidebar } from '../components/DashboardActionSidebar'
 import { DashboardVisualGrid } from '../components/DashboardVisualGrid'
 import { WidgetEditorPanel } from '../components/WidgetEditorPanel'
 import { WidgetCodeDialog } from '../components/WidgetCodeDialog'
-import { TimelineSlicer } from '../components/TimelineSlicer'
 import { ExcelVbaExportDialog } from '../components/ExcelVbaExportDialog'
 import { DashboardWorkspaceSidebar } from '../components/DashboardWorkspaceSidebar'
 import { DashboardSheetBar } from '../components/DashboardSheetBar'
@@ -65,7 +64,6 @@ export function DashboardBuilderPage() {
   const [themeColors, setThemeColors] = useState<DashboardThemeColors>(() => {
     return readDashboardThemeColors(dashboardId, typeof window === 'undefined' ? 'blue' : window.localStorage.getItem(`dashcraft:theme:${dashboardId}`) ?? 'blue')
   })
-  const [timelineOpen, setTimelineOpen] = useState(false)
   const [pendingSheetDelete, setPendingSheetDelete] = useState<{ id: string; name: string } | null>(null)
   const [codeWidgetId, setCodeWidgetId] = useState<string | null>(null)
   const [editMode, setEditMode] = useState(false)
@@ -195,10 +193,6 @@ export function DashboardBuilderPage() {
   const layoutMode = 'freeform' // Dipaksa selalu freeform
   const bentoPreset: BentoPresetId = dashboard.layout?.preset ?? 'default'
   const dateFilters = workspace.filters.filter((filter) => filter.kind === 'dateRange')
-  const timelineActive = dateFilters.some((filter) => {
-    const range = workspace.filterState.dateRanges[filter.fieldId]
-    return Boolean(range && (range.start || range.end))
-  })
 
   function handleLayoutModeChange(_mode: 'bento' | 'freeform') {
     // Dipaksa selalu freeform sesuai permintaan user
@@ -298,10 +292,7 @@ export function DashboardBuilderPage() {
         onPresetChange={handleBentoPresetChange}
         editMode={editMode}
         onEditModeChange={handleEditModeChange}
-        timelineAvailable={dateFilters.length > 0}
-        timelineOpen={timelineOpen}
-        timelineActive={timelineActive}
-        onTimelineToggle={() => setTimelineOpen((open) => !open)}
+        dateFilters={dateFilters}
         filters={workspace.filters}
         filterState={workspace.filterState}
         onFilterChange={workspace.updateFilters}
@@ -342,10 +333,6 @@ export function DashboardBuilderPage() {
           <h1 className="truncate text-xl font-semibold tracking-tight">{dashboard.name}</h1>
           <p className="mt-0.5 text-xs text-muted-foreground">{dataset.rowCount} baris · {dashboard.widgets.length} visual</p>
         </div>
-
-        {timelineOpen && dateFilters.map((filter) => (
-          <TimelineSlicer key={filter.id} filter={filter} rows={dataset.rows} state={workspace.filterState} onChange={workspace.updateFilters} />
-        ))}
 
         <div className="dashboard-fit-content px-4 pb-4 pt-3">
         {dashboard.widgets.length === 0 && layoutMode !== 'freeform' ? (
