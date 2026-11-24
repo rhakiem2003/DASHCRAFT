@@ -104,16 +104,19 @@ export const FreeformCanvas = forwardRef<FreeformCanvasRef, FreeformCanvasProps>
     const node = containerRef.current
     if (!node) return
     const updateSize = () => {
-      const width = node.clientWidth
-      const height = node.clientHeight
-      if (width > 0) setContainerWidth(width)
-      if (height > 0) setContainerHeight(height)
+      const rect = node.getBoundingClientRect()
+      const width = Math.round(rect.width)
+      const height = Math.round(rect.height)
+      if (width > 0) setContainerWidth((current) => current === width ? current : width)
+      if (height > 0) setContainerHeight((current) => current === height ? current : height)
     }
+    // Re-measure after the dashboard switches between its scrollable editor
+    // canvas and the fitted view canvas, then keep tracking viewport changes.
     updateSize()
     const observer = new ResizeObserver(updateSize)
     observer.observe(node)
     return () => observer.disconnect()
-  }, [])
+  }, [fit, isEditing, mobileStacked])
 
   const positionedWidgets = useMemo(() => ensureFreeformPositions(widgets), [widgets])
   const mobileView = mobileStacked && !isEditing

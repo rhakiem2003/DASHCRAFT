@@ -82,10 +82,12 @@ function defaultSize(widget: DashboardWidget, column: typeof DEFAULT_COLUMNS[num
     wide: 320,
     tall: 400,
   } as const
+  const requestedHeight = chartHeights[widget.layoutSize ?? 'medium']
+  const isMatrix = widget.chartType === 'heatmap' || widget.chartType === 'table'
 
   return {
     w: column.w,
-    h: chartHeights[widget.layoutSize ?? 'medium'],
+    h: isMatrix ? Math.max(requestedHeight, 360) : requestedHeight,
   }
 }
 
@@ -108,7 +110,12 @@ function columnBottom(column: typeof DEFAULT_COLUMNS[number], occupied: Freeform
  */
 function getPlacementOrder(widgets: DashboardWidget[]): DashboardWidget[] {
   const unplaced = widgets.filter((widget) => !widget.freeformPos)
-  const charts = unplaced.filter((widget) => widget.kind === 'chart')
+  const matrixCharts = unplaced.filter((widget) =>
+    widget.kind === 'chart' && (widget.chartType === 'heatmap' || widget.chartType === 'table'),
+  )
+  const charts = unplaced.filter((widget) =>
+    widget.kind === 'chart' && widget.chartType !== 'heatmap' && widget.chartType !== 'table',
+  )
   const kpis = unplaced.filter((widget) => widget.kind === 'kpi')
   const others = unplaced.filter((widget) => widget.kind !== 'chart' && widget.kind !== 'kpi')
   const order: DashboardWidget[] = []
@@ -118,9 +125,7 @@ function getPlacementOrder(widgets: DashboardWidget[]): DashboardWidget[] {
     if (charts[index]) order.push(charts[index]!)
     if (kpis[index]) order.push(kpis[index]!)
   }
-  for (const item of others) {
-    order.push(item)
-  }
+  order.push(...others, ...matrixCharts)
   return order
 }
 
@@ -135,6 +140,29 @@ export function ensureFreeformPositions(widgets: DashboardWidget[]): DashboardWi
   const assigned = new Map<string, FreeformPos>()
 
   for (const widget of getPlacementOrder(widgets)) {
+    if (widget.kind === 'chart' && (widget.chartType === 'heatmap' || widget.chartType === 'table')) {
+      // Matrix and table charts need more horizontal room than a standard chart.
+      // Span the middle and right columns, then place below anything in that area.
+      const anchor = DEFAULT_COLUMNS[1]
+      const x = anchor.x
+      const w = anchor.w + WIDGET_GAP + DEFAULT_COLUMNS[2].w
+      const size = defaultSize(widget, anchor)
+      const y = occupied.reduce((bottom, existing) => {
+        const intersectsWidth = existing.x < x + w && existing.x + existing.w > x
+        return intersectsWidth ? Math.max(bottom, existing.y + existing.h + WIDGET_GAP) : bottom
+      }, CANVAS_GUTTER)
+      let position: FreeformPos = { x, y, w, h: size.h }
+
+      // Guard against unusual saved placements or widgets spanning columns.
+      while (occupied.some((existing) => overlaps(position, existing))) {
+        position = { ...position, y: position.y + FREEFORM_GRID_SIZE }
+      }
+
+      occupied.push(position)
+      assigned.set(widget.id, position)
+      continue
+    }
+
     const column = DEFAULT_COLUMNS
       .map((candidate, index) => ({ candidate, index, bottom: columnBottom(candidate, occupied) }))
       .sort((a, b) => a.bottom - b.bottom || a.index - b.index)[0]!.candidate
@@ -195,6 +223,23 @@ export function getFreeformCanvasHeight(widgets: DashboardWidget[], minHeight = 
     return pos ? Math.max(max, pos.y + pos.h + 120) : max
   }, 0)
   return Math.max(minHeight, contentBottom)
+}
+
+/**
+ * Use one-screen mode only while the smallest cards remain readable.
+ * Dense dashboards keep their natural Freeform dimensions and scroll instead
+ * of compressing table/chart content into unusably short cards.
+ */
+export function canFitFreeformDashboard(
+  widgets: DashboardWidget[],
+  availableHeight: number,
+  minimumScale = 0.55,
+): boolean {
+  if (!Number.isFinite(availableHeight) || availableHeight <= 0) return false
+  const visibleWidgets = widgets.filter((widget) => widget.visible !== false)
+  const positioned = ensureFreeformPositions(visibleWidgets)
+  const naturalHeight = getFreeformCanvasHeight(positioned)
+  return availableHeight / naturalHeight >= minimumScale
 }
 
 export interface FreeformAlignment {

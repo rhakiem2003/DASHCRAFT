@@ -23,7 +23,7 @@ import { useDashboardStore } from '@/state/dashboard-store'
 import { useMediaQuery } from '@/lib/use-media-query'
 import { applyBentoPreset } from '@/services/bento.service'
 import { saveCustomLayout, getSavedCustomLayouts, applySavedLayout } from '@/services/saved-layouts.service'
-import { deriveFreeformFromBento } from '@/services/freeform-layout.service'
+import { deriveFreeformFromBento, ensureFreeformPositions, canFitFreeformDashboard } from '@/services/freeform-layout.service'
 import { deleteStoredDashboard, saveWorkspace } from '@/db/persistence.service'
 import { isAutoChartReason } from '@/services/recommendation.service'
 import type { BentoPresetId, BentoSpan, DashboardWidget } from '@/domain/dashboard.types'
@@ -35,6 +35,12 @@ export function DashboardBuilderPage() {
   const store = useDashboardStore()
   const navigate = useNavigate()
   const wideScreen = useMediaQuery('(min-width: 1024px)')
+  const [viewportHeight, setViewportHeight] = useState(() => typeof window === 'undefined' ? 768 : window.innerHeight)
+  useEffect(() => {
+    const updateViewportHeight = () => setViewportHeight(window.innerHeight)
+    window.addEventListener('resize', updateViewportHeight)
+    return () => window.removeEventListener('resize', updateViewportHeight)
+  }, [])
   const { dashboardId = '' } = useParams<{ dashboardId: string }>()
   const storedDashboardTabs = useLiveQuery(
     () => db.dashboards.where('datasetId').equals(workspace.dataset?.id ?? '').toArray(),
@@ -72,16 +78,21 @@ export function DashboardBuilderPage() {
     filteredRows: workspace.filteredRows,
     targetRef: exportRef,
   })
-  // Desktop dashboards fit the available viewport. Smaller screens keep a scrollable reading layout.
-  const fit = wideScreen
+  // Fit desktop dashboards only while their smallest cards retain a readable scale.
+  // Dense layouts automatically become a vertical page rather than clipping tables.
+  const availableCanvasHeight = Math.max(320, viewportHeight - 170)
+  const fit = useMemo(
+    () => wideScreen && canFitFreeformDashboard(workspace.orderedWidgets, availableCanvasHeight, 0.55),
+    [wideScreen, workspace.orderedWidgets, availableCanvasHeight],
+  )
   const stacked = fit && exportState.activePdfLayout === 'mobile'
 
   useEffect(() => {
     const node = exportRef.current
     if (!node) return
-    if (wideScreen) node.dataset.fit = 'screen'
+    if (fit) node.dataset.fit = 'screen'
     else delete node.dataset.fit
-  }, [wideScreen, workspace.hydrationStatus])
+  }, [fit, workspace.hydrationStatus])
 
   useEffect(() => {
     if (!workspace.dashboard) return
@@ -195,6 +206,25 @@ export function DashboardBuilderPage() {
     workspace.setWidgets(deriveFreeformFromBento(workspace.orderedWidgets, bentoPreset))
   }
 
+  function handleUpdateWidget(widget: DashboardWidget) {
+    const current = workspace.dashboard?.widgets.find((item) => item.id === widget.id)
+    const wasMatrix = current?.kind === 'chart'
+      && (current.chartType === 'heatmap' || current.chartType === 'table')
+    const becomesMatrix = widget.kind === 'chart'
+      && (widget.chartType === 'heatmap' || widget.chartType === 'table')
+
+    // New charts receive a provisional Freeform position before their editor
+    // chooses a final chart type. Reflow once when the type becomes matrix/table.
+    if (layoutMode === 'freeform' && becomesMatrix && !wasMatrix) {
+      workspace.setWidgets(ensureFreeformPositions(workspace.orderedWidgets.map((item) =>
+        item.id === widget.id ? { ...widget, freeformPos: undefined } : item,
+      )))
+      return
+    }
+
+    workspace.updateWidget(widget)
+  }
+
   function handleEditModeChange(editing: boolean) {
     setEditMode(editing)
   }
@@ -246,7 +276,7 @@ export function DashboardBuilderPage() {
   }
 
   return (
-    <PageContainer wide className={wideScreen ? "dashboard-builder-page" : "dashboard-builder-page dashboard-builder-page-scroll"}>
+    <PageContainer wide className={fit ? "dashboard-builder-page" : "dashboard-builder-page dashboard-builder-page-scroll"}>
       <DashboardWorkspaceSidebar
         dataset={dataset}
         dashboardName={dashboard.name}
@@ -349,7 +379,7 @@ export function DashboardBuilderPage() {
             bentoPreset={bentoPreset}
             onBentoWidgetsChange={workspace.setWidgets}
             onBentoSpanChange={handleBentoSpanChange}
-            onUpdateWidget={workspace.updateWidget}
+            onUpdateWidget={handleUpdateWidget}
             onSave={() => workspace.saveDashboard()}
             fit={fit}
             mobileStacked={!wideScreen}
@@ -397,7 +427,7 @@ export function DashboardBuilderPage() {
           widget={editingWidget}
           columns={dataset.columns}
           rowCount={dataset.rows.length}
-          onChange={workspace.updateWidget}
+          onChange={handleUpdateWidget}
           onClose={workspace.closeEditor}
           onOpenCode={() => setCodeWidgetId(editingWidget.id)}
         />
@@ -411,7 +441,7 @@ export function DashboardBuilderPage() {
           onOpenChange={(open) => {
             if (!open) setCodeWidgetId(null)
           }}
-          onApply={workspace.updateWidget}
+          onApply={handleUpdateWidget}
         />
       ) : null}
 

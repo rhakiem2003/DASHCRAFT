@@ -1191,6 +1191,11 @@
   min-height: 0;
   overflow: hidden;
 }
+/* Dashboard view is intentionally concise: keep generated recommendation prose
+   in the editor, and dedicate the fitted chart card to its data surface. */
+.dashboard-workspace[data-fit] .freeform-workspace:not(.freeform-workspace-editing) .chart-description {
+  display: none;
+}
 .dashboard-builder-page .freeform-workspace .recharts-responsive-container {
   min-height: 0 !important;
   height: 100% !important;

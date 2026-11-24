@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DashboardWidget, FreeformPos } from '@/domain/dashboard.types'
-import { ensureFreeformPositions, findFreeformAlignment, getFreeformCanvasHeight, snapFreeformToGrid, stackFreeformWidgetsForMobile } from '@/services/freeform-layout.service'
+import { ensureFreeformPositions, findFreeformAlignment, getFreeformCanvasHeight, snapFreeformToGrid, stackFreeformWidgetsForMobile, canFitFreeformDashboard } from '@/services/freeform-layout.service'
 
 function kpi(id: string, freeformPos?: FreeformPos): DashboardWidget {
   return {
@@ -9,9 +9,9 @@ function kpi(id: string, freeformPos?: FreeformPos): DashboardWidget {
   }
 }
 
-function chart(id: string, freeformPos?: FreeformPos): DashboardWidget {
+function chart(id: string, freeformPos?: FreeformPos, chartType: 'bar' | 'heatmap' | 'table' = 'bar'): DashboardWidget {
   return {
-    id, title: id, kind: 'chart', visible: true, order: 0, chartType: 'bar',
+    id, title: id, kind: 'chart', visible: true, order: 0, chartType,
     aggregation: 'sum', dateGroup: 'day', sort: 'none', limit: 10, freeformPos,
   }
 }
@@ -52,6 +52,25 @@ describe('freeform-layout.service', () => {
     const result = ensureFreeformPositions([first, second])
     expect(result[0].freeformPos).toEqual(first.freeformPos)
     expect(result[1].freeformPos).toEqual(second.freeformPos)
+  })
+
+  it('gives new heatmap and table charts a wide shared row without moving saved widgets', () => {
+    const saved = [
+      kpi('kpi', { x: 400, y: 20, w: 460, h: 140 }),
+      chart('line', { x: 20, y: 20, w: 360, h: 280 }),
+      chart('bar', { x: 880, y: 20, w: 300, h: 280 }),
+    ]
+    const result = ensureFreeformPositions([
+      ...saved,
+      chart('heatmap', undefined, 'heatmap'),
+      chart('table', undefined, 'table'),
+    ])
+
+    expect(result.slice(0, 3).map((widget) => widget.freeformPos)).toEqual(saved.map((widget) => widget.freeformPos))
+    expect(result[3].freeformPos).toEqual({ x: 400, y: 320, w: 780, h: 360 })
+    expect(result[4].freeformPos).toEqual({ x: 400, y: 700, w: 780, h: 360 })
+    expect(result[3].freeformPos!.y).toBeGreaterThanOrEqual(300)
+    expect(result[4].freeformPos!.y).toBeGreaterThan(result[3].freeformPos!.y + result[3].freeformPos!.h)
   })
 
   it('stacks mobile view cards at readable widths without changing saved Freeform positions', () => {
@@ -95,5 +114,26 @@ describe('freeform-layout.service', () => {
   it('keeps enough canvas height for the lowest widget', () => {
     expect(getFreeformCanvasHeight([chart('chart', { x: 0, y: 1800, w: 500, h: 500 })])).toBe(2420)
     expect(getFreeformCanvasHeight([])).toBe(800)
+  })
+
+  it('uses one-screen mode only when cards can retain a readable minimum scale', () => {
+    const standardDashboard = [
+      kpi('kpi-1'),
+      kpi('kpi-2'),
+      kpi('kpi-3'),
+      chart('chart-1'),
+      chart('chart-2'),
+      chart('chart-3'),
+      chart('chart-4'),
+    ]
+    expect(canFitFreeformDashboard(standardDashboard, 500, 0.55)).toBe(true)
+    expect(canFitFreeformDashboard(standardDashboard, 400, 0.55)).toBe(false)
+
+    const denseDashboard = [
+      ...standardDashboard,
+      chart('heatmap', undefined, 'heatmap'),
+      chart('table', undefined, 'table'),
+    ]
+    expect(canFitFreeformDashboard(denseDashboard, 500, 0.55)).toBe(false)
   })
 })
