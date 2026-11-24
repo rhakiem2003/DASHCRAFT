@@ -3,6 +3,7 @@ import { normalizeSheet } from '@/services/data-normalizer.service'
 import { profileColumns } from '@/services/data-profiler.service'
 import { classifyDatasetBusinessType, recommendBentoLayouts } from '@/services/dashboard-layout-recommendation.service'
 import { applyBentoPreset, composeBentoLayout } from '@/services/bento.service'
+import { applyFreeformPreset } from '@/services/freeform-layout.service'
 import { createDashboardFromDataset } from '@/state/dashboard-widgets'
 import type { Dataset } from '@/domain/dataset.types'
 
@@ -53,6 +54,23 @@ describe('data-aware Bento layout recommendations', () => {
     expect(recommendBentoLayouts(value).recommendations).toHaveLength(5)
   })
 
+  it('applies every recommended preset to distinct Freeform coordinates', () => {
+    const value = dataset('laporan-penjualan.xlsx', 'Penjualan', [
+      'Tanggal', 'Produk', 'Omzet', 'Profit', 'Jumlah Pesanan', 'Wilayah', 'Kategori',
+    ])
+    const dashboard = createDashboardFromDataset(value)
+    const presets = ['default', 'besar-kiri', 'besar-kanan', 'besar-atas', 'kpi-fokus'] as const
+    const signatures = presets.map((preset) => {
+      const widgets = applyFreeformPreset(dashboard.widgets, preset)
+      return widgets.map((widget) => {
+        const pos = widget.freeformPos
+        return [widget.kind, pos?.x, pos?.y, pos?.w, pos?.h].join(':')
+      }).join('|')
+    })
+
+    expect(new Set(signatures).size).toBe(presets.length)
+    expect(signatures.every((signature) => !signature.includes('undefined'))).toBe(true)
+  })
   it('KPI Fokus places one primary KPI wider than its supporting KPIs', () => {
     const value = dataset('laporan-penjualan.xlsx', 'Penjualan', ['Tanggal', 'Produk', 'Omzet', 'Profit', 'Unit'])
     const dashboard = createDashboardFromDataset(value)

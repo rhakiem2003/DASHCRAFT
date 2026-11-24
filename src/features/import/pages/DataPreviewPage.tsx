@@ -17,7 +17,7 @@ import { useDashboardStore } from '@/state/dashboard-store'
 import type { ColumnType } from '@/domain/dataset.types'
 import type { BentoPresetId, Dashboard } from '@/domain/dashboard.types'
 import { formatRelativeTime } from '@/lib/formatters'
-import { applyBentoPreset } from '@/services/bento.service'
+import { applyFreeformPreset } from '@/services/freeform-layout.service'
 import {
   applyPrepFixes,
   autoClean,
@@ -87,11 +87,11 @@ export function DataPreviewPage() {
   const handleCreateDashboard = (preset: BentoPresetId) => {
     const nextNumber = dashboards.filter((item) => item.datasetId === dataset.id).length + 1
     const dashboard = createDashboard(dataset)
-    setDashboardLayout(dashboard.id, { mode: 'bento', preset })
-    setDashboardWidgets(dashboard.id, applyBentoPreset(dashboard.widgets, preset))
+    setDashboardLayout(dashboard.id, { mode: 'freeform', preset })
+    setDashboardWidgets(dashboard.id, applyFreeformPreset(dashboard.widgets, preset))
     applyDashboardRename(dashboard.id, `Dashboard ${nextNumber}`)
     toast.success('Dashboard dibuat', {
-      description: `${dashboard.widgets.length} visual disiapkan dari rekomendasi data Anda.`,
+      description: `${dashboard.widgets.length} visual disiapkan mengikuti layout yang dipilih.`,
     })
     navigate(`/builder/${dashboard.id}`)
   }
@@ -182,7 +182,7 @@ export function DataPreviewPage() {
               </span>
               <span className="min-w-0 flex-1 whitespace-normal">
                 <span className="block text-sm font-semibold text-foreground">Buat Manual</span>
-                <span className="mt-0.5 block text-[10px] font-normal leading-snug text-muted-foreground">Pilih 5 layout Bento dari tipe data</span>
+                <span className="mt-0.5 block text-[10px] font-normal leading-snug text-muted-foreground">Pilih 5 variasi susunan dashboard</span>
               </span>
               <ArrowRight className="size-3.5 shrink-0 text-brand transition-transform group-hover:translate-x-0.5" />
             </Button>
