@@ -109,6 +109,11 @@
 }
 
 .dashboard-workspace {
+  /* Keep all widget z-index values inside the canvas layer. The fixed left/right
+     editor rails must remain above widgets even after repeated bring-to-front actions. */
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
   --background: #f5f6f8;
   --foreground: #0f172a;
   --card: #ffffff;
