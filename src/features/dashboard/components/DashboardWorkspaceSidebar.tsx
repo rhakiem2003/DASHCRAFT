@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
-  Box, Check, FileSpreadsheet, LayoutDashboard, LineChart,
-  PanelLeftOpen, Pencil, Pin, PinOff, Plus, Type, ToggleRight, Settings2,
+  Box, CalendarDays, Check, FileSpreadsheet, LayoutDashboard, LineChart,
+  PanelLeftOpen, Pencil, Pin, PinOff, Plus, SlidersHorizontal, Type, Settings2,
   Grid3X3, Magnet, Undo2, Redo2, RotateCcw, Save,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -14,6 +14,7 @@ import { BENTO_PRESET_OPTIONS } from '@/services/bento.service'
 import { getSavedCustomLayouts } from '@/services/saved-layouts.service'
 import { AddVisualDialog } from './AddVisualDialog'
 import { GlobalFilterBar } from './GlobalFilterBar'
+import { TimelineSlicer } from './TimelineSlicer'
 
 export function DashboardWorkspaceSidebar({
   dataset,
@@ -23,8 +24,7 @@ export function DashboardWorkspaceSidebar({
   onPresetChange,
   editMode,
   onEditModeChange,
-  timelineOpen,
-  onTimelineToggle,
+  dateFilters,
   filters,
   filterState,
   onFilterChange,
@@ -60,10 +60,7 @@ export function DashboardWorkspaceSidebar({
   onPresetChange: (preset: BentoPresetId) => void
   editMode: boolean
   onEditModeChange: (editing: boolean) => void
-  timelineAvailable: boolean
-  timelineOpen: boolean
-  timelineActive: boolean
-  onTimelineToggle: () => void
+  dateFilters: DashboardFilterConfig[]
   filters: DashboardFilterConfig[]
   filterState: ActiveFilterState
   onFilterChange: (state: ActiveFilterState) => void
@@ -95,7 +92,17 @@ export function DashboardWorkspaceSidebar({
   const [renaming, setRenaming] = useState(false)
   const [nameDraft, setNameDraft] = useState(dashboardName)
   const [activeSidebarTab, setActiveSidebarTab] = useState<'tampilan' | 'filter'>('tampilan')
+  const [activeFilterView, setActiveFilterView] = useState<'tanggal' | 'data'>('tanggal')
+  const [selectedDateFilterId, setSelectedDateFilterId] = useState('')
   const [customLayouts, setCustomLayouts] = useState(() => getSavedCustomLayouts())
+  const activeDateFilter = dateFilters.find((filter) => filter.id === selectedDateFilterId) ?? dateFilters[0]
+  const activeDateCount = dateFilters.filter((filter) => {
+    const range = filterState.dateRanges[filter.fieldId]
+    return Boolean(range?.start || range?.end)
+  }).length
+  const activeCategoryCount = filters.filter((filter) =>
+    filter.kind === 'category' && (filterState.categoryValues[filter.fieldId] ?? []).length > 0,
+  ).length
 
   const presetOptions = [
     ...BENTO_PRESET_OPTIONS,
@@ -320,26 +327,73 @@ export function DashboardWorkspaceSidebar({
                 </section>
               </>
             ) : (
-            <section className="border-b p-3">
-               <div className="flex items-center justify-between mb-2">
-                  <h3 className="text-xs font-semibold">Filter / Slicer</h3>
-                  <Button
-                    size="icon-xs"
-                    variant="ghost"
-                    onClick={onTimelineToggle}
-                    title="Toggle Tanggal"
-                  >
-                    <ToggleRight className={cn("size-4", timelineOpen ? "text-brand" : "text-muted-foreground")} />
-                  </Button>
-               </div>
+            <section className="space-y-3 border-b p-3">
+              <h3 className="text-xs font-semibold">Filter / Slicer</h3>
+              <div className="grid grid-cols-2 gap-1 rounded-lg bg-secondary/70 p-1" role="tablist" aria-label="Jenis filter dashboard">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeFilterView === 'tanggal'}
+                  onClick={() => setActiveFilterView('tanggal')}
+                  className={cn('flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-[11px] font-medium transition-colors', activeFilterView === 'tanggal' ? 'bg-card text-brand shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+                >
+                  <CalendarDays className="size-3.5 shrink-0" />
+                  <span>Tanggal</span>
+                  {activeDateCount > 0 ? <span className="rounded-full bg-brand/10 px-1.5 py-0.5 text-[9px]">{activeDateCount}</span> : null}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeFilterView === 'data'}
+                  onClick={() => setActiveFilterView('data')}
+                  className={cn('flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-2 text-[11px] font-medium transition-colors', activeFilterView === 'data' ? 'bg-card text-brand shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+                >
+                  <SlidersHorizontal className="size-3.5 shrink-0" />
+                  <span>Filter Data</span>
+                  {activeCategoryCount > 0 ? <span className="rounded-full bg-brand/10 px-1.5 py-0.5 text-[9px]">{activeCategoryCount}</span> : null}
+                </button>
+              </div>
 
-               {filters.length > 0 ? (
-                  <div className="mt-2">
+              {activeFilterView === 'tanggal' ? (
+                <div className="space-y-3">
+                  {dateFilters.length > 1 ? (
+                    <div className="space-y-1">
+                      <label htmlFor="dashboard-date-field" className="text-[10px] font-medium text-muted-foreground">Kolom tanggal</label>
+                      <select
+                        id="dashboard-date-field"
+                        value={activeDateFilter?.id ?? ''}
+                        onChange={(event) => setSelectedDateFilterId(event.target.value)}
+                        className="h-8 w-full rounded-md border border-border bg-card px-2 text-xs font-medium text-foreground focus:outline-none focus:ring-1 focus:ring-brand"
+                      >
+                        {dateFilters.map((filter) => <option key={filter.id} value={filter.id}>{filter.label}</option>)}
+                      </select>
+                    </div>
+                  ) : null}
+                  {activeDateFilter ? (
+                    <TimelineSlicer
+                      key={activeDateFilter.id}
+                      filter={activeDateFilter}
+                      rows={dataset.rows}
+                      state={filterState}
+                      onChange={onFilterChange}
+                    />
+                  ) : (
+                    <div className="rounded-lg border border-dashed p-4 text-center">
+                      <CalendarDays className="mx-auto mb-2 size-5 text-muted-foreground" />
+                      <p className="text-xs font-medium">Belum ada kolom tanggal</p>
+                      <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">Tambahkan kolom bertipe tanggal ke dataset untuk menggunakan filter periode.</p>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {filters.length > 0 ? (
                     <GlobalFilterBar filters={filters} columns={dataset.columns} rows={dataset.rows} state={filterState} onChange={onFilterChange} onReset={onResetFilters} onAddFilter={onAddFilter} />
-                  </div>
-               ) : (
-                  <p className="text-[10px] text-muted-foreground italic">Tidak ada filter aktif</p>
-               )}
+                  ) : (
+                    <p className="text-[10px] text-muted-foreground italic">Tidak ada filter yang tersedia.</p>
+                  )}
+                </div>
+              )}
             </section>
           )}
 
