@@ -6,7 +6,6 @@ import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -68,7 +67,7 @@ function MiniBarChart({ title }: { title: string }) {
   return (
     <div className="flex h-full flex-col justify-between rounded-md border border-border/60 bg-card p-1.5 shadow-2xs">
       <span className="truncate text-[8px] font-semibold text-foreground">{title}</span>
-      <div className="mt-1 flex h-[32px] items-end justify-between gap-1 px-1">
+      <div className="mt-1 flex h-[26px] items-end justify-between gap-1 px-1">
         <div className="w-1/5 rounded-t bg-brand/40 h-[45%]" />
         <div className="w-1/5 rounded-t bg-brand/70 h-[80%]" />
         <div className="w-1/5 rounded-t bg-brand h-[100%]" />
@@ -83,7 +82,7 @@ function MiniDonutChart({ title }: { title: string }) {
   return (
     <div className="flex h-full flex-col justify-between rounded-md border border-border/60 bg-card p-1.5 shadow-2xs">
       <span className="truncate text-[8px] font-semibold text-foreground">{title}</span>
-      <div className="mt-1 flex h-[32px] items-center justify-center">
+      <div className="mt-1 flex h-[26px] items-center justify-center">
         <svg className="size-8 -rotate-90 transform" viewBox="0 0 36 36">
           <circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" className="text-muted/20" strokeWidth="5" />
           <circle cx="18" cy="18" r="14" fill="none" stroke="currentColor" className="text-brand" strokeWidth="5" strokeDasharray="55 100" />
@@ -97,16 +96,16 @@ function MiniDonutChart({ title }: { title: string }) {
 function LayoutPreview({ preset }: { preset: BentoPresetId }) {
   if (preset === 'kpi-fokus') {
     return (
-      <div className="mt-2.5 grid h-[115px] grid-cols-3 gap-1.5 rounded-lg border border-border/80 bg-secondary/30 p-1.5" aria-hidden="true">
-        <div className="col-span-3 grid grid-cols-3 gap-1.5 h-[44px]">
+      <div className="mt-2.5 grid h-[88px] grid-cols-3 gap-1.5 rounded-lg border border-border/80 bg-secondary/30 p-1.5" aria-hidden="true">
+        <div className="col-span-3 grid grid-cols-3 gap-1.5 h-[34px]">
           <MiniKpiCard label="Metrik Utama" value="Rp 128M" change="+14%" isHero />
           <MiniKpiCard label="Target" value="94.2%" change="+2%" />
           <MiniKpiCard label="Total Vol" value="1,420" />
         </div>
-        <div className="col-span-2 h-[58px]">
+        <div className="col-span-2 h-[46px]">
           <MiniAreaChart title="Tren Evaluasi Utama" />
         </div>
-        <div className="col-span-1 h-[58px]">
+        <div className="col-span-1 h-[46px]">
           <MiniDonutChart title="Komposisi" />
         </div>
       </div>
@@ -115,11 +114,11 @@ function LayoutPreview({ preset }: { preset: BentoPresetId }) {
 
   if (preset === 'besar-atas') {
     return (
-      <div className="mt-2.5 flex h-[115px] flex-col gap-1.5 rounded-lg border border-border/80 bg-secondary/30 p-1.5" aria-hidden="true">
-        <div className="h-[58px] w-full">
+      <div className="mt-2.5 flex h-[88px] flex-col gap-1.5 rounded-lg border border-border/80 bg-secondary/30 p-1.5" aria-hidden="true">
+        <div className="h-[46px] w-full">
           <MiniAreaChart title="Grafik Utama Tren & Arus Data" />
         </div>
-        <div className="grid h-[44px] grid-cols-4 gap-1">
+        <div className="grid h-[34px] grid-cols-4 gap-1">
           <MiniKpiCard label="Pendapatan" value="Rp 84M" change="+8%" isHero />
           <MiniKpiCard label="Rata-rata" value="Rp 1.2M" />
           <MiniKpiCard label="Volume" value="842" />
@@ -131,13 +130,13 @@ function LayoutPreview({ preset }: { preset: BentoPresetId }) {
 
   if (preset === 'besar-kiri') {
     return (
-      <div className="mt-2.5 flex h-[115px] flex-col gap-1.5 rounded-lg border border-border/80 bg-secondary/30 p-1.5" aria-hidden="true">
-        <div className="grid h-[44px] grid-cols-3 gap-1">
+      <div className="mt-2.5 flex h-[88px] flex-col gap-1.5 rounded-lg border border-border/80 bg-secondary/30 p-1.5" aria-hidden="true">
+        <div className="grid h-[34px] grid-cols-3 gap-1">
           <MiniKpiCard label="Kategori Utama" value="Rp 92M" change="+12%" isHero />
           <MiniKpiCard label="Volume" value="3,210" />
           <MiniKpiCard label="Pangsa" value="62.4%" />
         </div>
-        <div className="grid h-[58px] grid-cols-3 gap-1.5">
+        <div className="grid h-[46px] grid-cols-3 gap-1.5">
           <div className="col-span-2 h-full">
             <MiniBarChart title="Distribusi Kategori Utama (Fokus Kiri)" />
           </div>
@@ -151,13 +150,13 @@ function LayoutPreview({ preset }: { preset: BentoPresetId }) {
 
   if (preset === 'besar-kanan') {
     return (
-      <div className="mt-2.5 flex h-[115px] flex-col gap-1.5 rounded-lg border border-border/80 bg-secondary/30 p-1.5" aria-hidden="true">
-        <div className="grid h-[44px] grid-cols-3 gap-1">
+      <div className="mt-2.5 flex h-[88px] flex-col gap-1.5 rounded-lg border border-border/80 bg-secondary/30 p-1.5" aria-hidden="true">
+        <div className="grid h-[34px] grid-cols-3 gap-1">
           <MiniKpiCard label="Total Vol" value="48.2k" isHero />
           <MiniKpiCard label="Efisiensi" value="98.1%" change="+4%" />
           <MiniKpiCard label="Indeks" value="1.42" />
         </div>
-        <div className="grid h-[58px] grid-cols-3 gap-1.5">
+        <div className="grid h-[46px] grid-cols-3 gap-1.5">
           <div className="col-span-1 h-full">
             <MiniDonutChart title="Segmen" />
           </div>
@@ -171,13 +170,13 @@ function LayoutPreview({ preset }: { preset: BentoPresetId }) {
 
   // default / balanced
   return (
-    <div className="mt-2.5 flex h-[115px] flex-col gap-1.5 rounded-lg border border-border/80 bg-secondary/30 p-1.5" aria-hidden="true">
-      <div className="grid h-[44px] grid-cols-3 gap-1">
+    <div className="mt-2.5 flex h-[88px] flex-col gap-1.5 rounded-lg border border-border/80 bg-secondary/30 p-1.5" aria-hidden="true">
+      <div className="grid h-[34px] grid-cols-3 gap-1">
         <MiniKpiCard label="Summary" value="Rp 45M" isHero />
         <MiniKpiCard label="Growth" value="+18.4%" change="+5%" />
         <MiniKpiCard label="Active" value="1,120" />
       </div>
-      <div className="grid h-[58px] grid-cols-2 gap-1.5">
+      <div className="grid h-[46px] grid-cols-2 gap-1.5">
         <MiniAreaChart title="Tren Waktu" />
         <MiniBarChart title="Perbandingan Kategori" />
       </div>
@@ -202,7 +201,7 @@ function LayoutCard({
       aria-pressed={selected}
       onClick={onSelect}
       className={[
-        'group relative flex min-h-[255px] min-w-0 flex-col rounded-xl border p-3.5 text-left outline-none transition-all shadow-2xs',
+        'group relative flex min-h-[190px] min-w-0 flex-col rounded-xl border p-2.5 text-left outline-none transition-all shadow-2xs',
         'focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2',
         selected
           ? 'border-brand bg-brand-soft/50 ring-1 ring-brand/30 shadow-xs'
@@ -223,9 +222,9 @@ function LayoutCard({
         </span>
       </div>
       <LayoutPreview preset={recommendation.preset} />
-      <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">{recommendation.description}</p>
-      <div className="mt-auto flex flex-wrap gap-1 pt-2">
-        {recommendation.focus.slice(0, 4).map((item) => (
+      <p className="mt-1 line-clamp-1 text-[10px] leading-snug text-muted-foreground">{recommendation.description}</p>
+      <div className="mt-auto flex flex-wrap gap-1 pt-1">
+        {recommendation.focus.slice(0, 3).map((item) => (
           <span key={item} className="rounded bg-secondary px-1.5 py-1 text-[9px] font-medium text-muted-foreground">{item}</span>
         ))}
       </div>
@@ -262,19 +261,17 @@ export function DashboardRecommendationsDialog({
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
-      <DialogContent className="max-h-[min(90vh,900px)] overflow-y-auto sm:max-w-4xl">
-        <DialogHeader className="pr-8">
+      <DialogContent className="flex max-h-[calc(100dvh-24px)] w-[calc(100%-16px)] max-w-5xl flex-col gap-3 overflow-hidden p-4 sm:max-h-[calc(100dvh-40px)] sm:p-5">
+        <DialogHeader className="shrink-0 pr-8">
           <div className="mb-1 flex items-center gap-2 text-brand">
             <Layers3 className="size-4" aria-hidden="true" />
             <span className="text-xs font-semibold">Rekomendasi layout Bento</span>
           </div>
           <DialogTitle className="text-xl tracking-tight">Pilih susunan dashboard untuk data Anda</DialogTitle>
-          <DialogDescription className="max-w-2xl">
-            Jenis data dikenali dari nama file dan nama kolom. Lima pola di bawah mengikuti susunan dashboard bisnis yang umum: KPI utama, tren, perbandingan kategori, dan detail transaksi atau operasional.
-          </DialogDescription>
+
         </DialogHeader>
 
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y py-3 text-xs text-muted-foreground">
+        <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-y py-2 text-[11px] text-muted-foreground">
           <span className="font-medium text-foreground">{dataset.name}</span>
           <span className="rounded-md bg-brand-soft px-2 py-1 font-semibold text-brand">{classified.label}</span>
           <span>{dataset.rowCount.toLocaleString('id-ID')} baris</span>
@@ -282,7 +279,7 @@ export function DashboardRecommendationsDialog({
           <span>{content.kpis.length} KPI · {content.charts.length} visual</span>
         </div>
 
-        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid min-h-0 flex-1 grid-cols-3 gap-2 overflow-hidden">
           {classified.recommendations.map((item, index) => (
             <LayoutCard
               key={item.id}
@@ -294,7 +291,7 @@ export function DashboardRecommendationsDialog({
           ))}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-secondary/60 px-3 py-2.5">
+        <div className="hidden shrink-0 items-center justify-between gap-2 rounded-lg bg-secondary/60 px-3 py-2 sm:flex">
           <span className="flex items-center gap-2 text-xs text-muted-foreground">
             <Sparkles className="size-3.5 text-brand" />
             {content.kpis.length > 0
@@ -306,14 +303,9 @@ export function DashboardRecommendationsDialog({
           </span>
         </div>
 
-        <div className="text-[10px] leading-relaxed text-muted-foreground">
-          Dasar pola: <a className="underline underline-offset-2 hover:text-foreground" href="https://www.fanruan.com/id/dashboard/financial-dashboard" target="_blank" rel="noreferrer">financial dashboard</a>
-          {' · '}<a className="underline underline-offset-2 hover:text-foreground" href="https://instacharts.io/dashboard-templates/sales-dashboard-template" target="_blank" rel="noreferrer">sales dashboard</a>
-          {' · '}<a className="underline underline-offset-2 hover:text-foreground" href="https://www.smartsheet.com/content/how-to-create-inventory-dashboard" target="_blank" rel="noreferrer">inventory dashboard</a>
-          {' · '}<a className="underline underline-offset-2 hover:text-foreground" href="https://www.zoho.com/analytics/insightshq/dashboard-design-best-practices.html" target="_blank" rel="noreferrer">dashboard design practices</a>
-        </div>
 
-        <DialogFooter className="gap-2 sm:justify-between">
+
+        <DialogFooter className="shrink-0 gap-2 border-t pt-3 sm:justify-between">
           <Button variant="ghost" onClick={() => changeOpen(false)}>Batal</Button>
           <Button onClick={create} disabled={!selected}>
             Gunakan layout ini
