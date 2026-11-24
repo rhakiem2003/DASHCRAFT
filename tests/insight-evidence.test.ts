@@ -59,6 +59,13 @@ describe('buildInsightEvidence', () => {
     expect(evidence?.method).toContain('terendah hingga tertinggi')
   })
 
+  it('does not count generic sample rows as evidence matching an unmapped finding', () => {
+    const evidence = buildInsightEvidence('Temuan: hasil perlu diperiksa lebih lanjut.', dataset)
+
+    expect(evidence).not.toBeNull()
+    expect(evidence?.totalMatchingRows).toBe(0)
+    expect(evidence?.method).toContain('bukan bukti yang cocok secara spesifik')
+  })
   it('shows real incomplete rows and preserves empty values explicitly', () => {
     const sparseDataset: Dataset = {
       ...dataset,

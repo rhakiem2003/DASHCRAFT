@@ -9,7 +9,7 @@ import { buildPeriodAnalysis, type InsightPeriodAnalysis, type InsightPeriodMode
 
 export type InsightSlide =
   | { kind: 'cover'; id: string; label: string }
-  | { kind: 'finding'; id: string; label: string; number: number; text: string; chart: ChartWidgetConfig | null }
+  | { kind: 'finding'; id: string; label: string; number: number; text: string; evidenceText: string; chart: ChartWidgetConfig | null }
   | { kind: 'period'; id: string; label: string; analysis: InsightPeriodAnalysis }
   | { kind: 'advice'; id: string; label: string }
   | { kind: 'visual'; id: string; label: string; chart: ChartWidgetConfig }
@@ -72,11 +72,7 @@ export const CHART_TYPE_LABELS: Record<ChartType, string> = {
   table: 'Tabel',
 }
 
-/**
- * Match only a chart whose category axis represents the finding dimension.
- * A metric appearing in the finding (for example Sales) is not enough to
- * claim that a monthly chart is evidence for a city or product comparison.
- */
+/** Match a chart only when both the finding dimension and metric/aggregation agree. */
 export function findInsightSourceChart(
   insight: string,
   columns: Dataset['columns'],
@@ -84,29 +80,54 @@ export function findInsightSourceChart(
 ): ChartWidgetConfig | null {
   const headline = (insight.split('\n').find((line) => line.startsWith('Temuan:')) ?? insight.split('\n')[0] ?? '')
     .replace(/^Temuan:\s*/, '').trim()
+  const normalize = (value: string) => value.toLocaleLowerCase('id-ID')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ').trim()
+  const normalizedHeadline = normalize(headline)
+  const metricColumn = columns
+    .filter((column) => column.type === 'number')
+    .map((column) => ({
+      column,
+      names: [column.displayName, column.originalName].map(normalize).filter(Boolean),
+    }))
+    .filter(({ names }) => names.some((name) => normalizedHeadline.includes(name)))
+    .sort((a, b) => Math.max(...b.names.map((name) => name.length)) - Math.max(...a.names.map((name) => name.length)))
+  const metric = metricColumn[0]?.column
+  if (!metric) return null
+
+  const metricName = normalize(metric.displayName + ' ' + metric.originalName)
+  const averageMetric = /(?:^|\s)(?:average|mean|rata rata|harga|price)(?:\s|$)/.test(
+    normalizedHeadline + ' ' + metricName,
+  )
+  const expectedAggregation: ChartWidgetConfig['aggregation'] = averageMetric ? 'average' : 'sum'
+  const matchingCharts = charts.filter((chart) =>
+    chart.valueFieldId === metric.id && chart.aggregation === expectedAggregation,
+  )
+
   const dimensionPrefix = headline.match(/^([^:]{1,80}):\s/)
   if (dimensionPrefix) {
-    const dimensionName = dimensionPrefix[1]!.trim().toLocaleLowerCase('id-ID')
+    const dimensionName = normalize(dimensionPrefix[1]!.trim())
     const dimension = columns.find((column) =>
       column.type === 'text' && [column.displayName, column.originalName]
-        .some((name) => name.toLocaleLowerCase('id-ID') === dimensionName),
+        .some((name) => normalize(name) === dimensionName),
     )
-    if (dimension) return charts.find((chart) => chart.categoryFieldId === dimension.id) ?? null
+    if (dimension) {
+      return matchingCharts.find((chart) => chart.categoryFieldId === dimension.id) ?? null
+    }
   }
 
   const dateColumn = columns.find((column) => column.type === 'date')
   const dateLikeFinding = Boolean(dateColumn && (
-    headline.toLocaleLowerCase('id-ID').includes(dateColumn.displayName.toLocaleLowerCase('id-ID')) ||
-    headline.toLocaleLowerCase('id-ID').includes(dateColumn.originalName.toLocaleLowerCase('id-ID')) ||
+    normalizedHeadline.includes(normalize(dateColumn.displayName)) ||
+    normalizedHeadline.includes(normalize(dateColumn.originalName)) ||
     /\b(?:jan|feb|mar|apr|mei|jun|jul|agu|sep|okt|nov|des)\b|\b20\d{2}-\d{2}\b|\bperiode\b/i.test(headline)
   ))
   if (dateColumn && dateLikeFinding) {
-    return charts.find((chart) => chart.categoryFieldId === dateColumn.id) ?? null
+    return matchingCharts.find((chart) => chart.categoryFieldId === dateColumn.id) ?? null
   }
 
   return null
 }
-
 function findingNavigationLabel(insight: string, position: number): string {
   const headline = (insight.split('\n').find((line) => line.startsWith('Temuan:')) ?? insight.split('\n')[0] ?? '')
     .replace(/^Temuan:\s*/, '').trim()
@@ -163,7 +184,7 @@ export function buildInsightSlides(
     const id = insightOverrideId(generatedText)
     const text = dashboard.insightEdits?.[id] ?? generatedText
     const chart = findInsightSourceChart(generatedText, columns, charts)
-    slides.push({ kind: 'finding', id, label: chart?.title ?? findingNavigationLabel(generatedText, position), number: position + 1, text, chart })
+    slides.push({ kind: 'finding', id, label: chart?.title ?? findingNavigationLabel(generatedText, position), number: position + 1, text, evidenceText: generatedText, chart })
   })
   slides.push({ kind: 'advice', id: 'advice', label: 'Saran & AI' })
   charts.forEach((chart) => slides.push({ kind: 'visual', id: `visual-${chart.id}`, label: chart.title, chart }))

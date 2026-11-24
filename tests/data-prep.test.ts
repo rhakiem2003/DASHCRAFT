@@ -342,6 +342,72 @@ describe('professional missing-value handling', () => {
 })
 
 describe('strict opt-in missing-value fills', () => {
+  it('parses manual numeric fills with decimal syntax without spreadsheet scaling', () => {
+    const dataset = makeDataset([
+      ['Revenue', 'ID'],
+      [10, 'A'],
+      [null, 'B'],
+      [20, 'C'],
+      [30, 'D'],
+    ])
+    const columnId = dataset.columns.find((column) => column.displayName === 'Revenue')!.id
+    const application = createMissingFillApplication(dataset, columnId, 'custom', '0.125')
+    expect(application?.fix.preview?.[0].after).toContain('0,125')
+    const updated = applyPrepFixes(dataset, [application!])
+    expect(updated.rows.find((row) => row.col_1 === 'B')?.[columnId]).toBe(0.125)
+  })
+
+  it('rejects text-only unknown fill for numeric columns', () => {
+    const dataset = makeDataset([
+      ['Revenue'],
+      [10],
+      [null],
+      [20],
+      [30],
+    ])
+    const columnId = dataset.columns[0].id
+    expect(createMissingFillApplication(dataset, columnId, 'unknown')).toBeNull()
+  })
+
+  it('keeps median and mean imputations finite for very large valid numbers', () => {
+    const source = makeDataset([
+      ['Revenue', 'ID'],
+      [1e308, 'A'],
+      [null, 'B'],
+      [1e308, 'C'],
+      [1e308, 'D'],
+    ])
+    const columnId = source.columns[0].id
+    const dataset: Dataset = {
+      ...source,
+      columns: source.columns.map((column) => ({
+        ...column,
+        type: 'number',
+        nullCount: 1,
+        typeMismatchCount: 0,
+      })),
+    }
+    const knownProblem = {
+      id: 'nulls:col_0',
+      code: 'nulls' as const,
+      columnId,
+      title: 'Revenue kosong',
+      description: 'Satu nilai kosong.',
+      affectedCount: 1,
+      priority: 1,
+      fixes: [],
+    }
+    const medianApplication = createMissingFillApplication(dataset, columnId, 'median', '', knownProblem)
+    const meanApplication = createMissingFillApplication(dataset, columnId, 'mean', '', knownProblem)
+    expect(medianApplication?.fix.preview?.[0].after).toBeTruthy()
+    expect(meanApplication?.fix.preview?.[0].after).toBeTruthy()
+    const medianResult = applyPrepFixes(dataset, [medianApplication!])
+    const meanResult = applyPrepFixes(dataset, [meanApplication!])
+    expect(medianResult.rows[1][columnId]).toBe(1e308)
+    expect(meanResult.rows[1][columnId]).toBe(1e308)
+    expect(Number.isFinite(meanResult.rows[1][columnId] as number)).toBe(true)
+  })
+
   it('previews the chosen median and fills only selected blanks', () => {
     const dataset = makeDataset([
       ['Revenue', 'ID'],
@@ -424,6 +490,39 @@ describe('configured duplicate handling', () => {
     expect(updated.rows[0]).toEqual({ col_0: 'A', col_1: 'Alpha' })
   })
 
+  it('recomputes duplicate groups after earlier batch rules remove rows', () => {
+    const dataset = makeDataset([
+      ['Code', 'Required'],
+      ['X', null],
+      ['A', 'ok'],
+      ['A', 'ok'],
+      ['B', 'ok'],
+    ])
+    const requiredId = dataset.columns.find((column) => column.displayName === 'Required')!.id
+    const codeId = dataset.columns.find((column) => column.displayName === 'Code')!.id
+    const nullProblem = detectProblems(dataset).find((problem) => problem.code === 'nulls' && problem.columnId === requiredId)!
+    const dropFix = nullProblem.fixes.find((fix) => fix.id.startsWith('drop-nulls:'))!
+    const resolution = createDuplicateResolution(dataset, [codeId], 'keep-first')!
+    const updated = applyPrepFixes(dataset, [
+      { problem: nullProblem, fix: dropFix },
+      { problem: resolution.problem, fix: resolution.fix },
+    ])
+    expect(updated.rows.map((row) => row[codeId])).toEqual(['A', 'B'])
+  })
+
+  it('reports every marked row as affected, not only the extra duplicate rows', () => {
+    const dataset = makeDataset([
+      ['Transaction ID', 'Product'],
+      ['TX-1', 'Coffee'],
+      ['TX-1', 'Tea'],
+      ['TX-2', 'Milk'],
+    ])
+    const keyId = dataset.columns.find((column) => column.displayName === 'Transaction ID')!.id
+    const resolution = createDuplicateResolution(dataset, [keyId], 'mark')!
+    expect(resolution.duplicateCount).toBe(1)
+    expect(resolution.markedCount).toBe(2)
+    expect(resolution.problem.affectedCount).toBe(2)
+  })
   it('does not collapse records with missing business keys', () => {
     const dataset = makeDataset([
       ['Transaction ID', 'Produk'],

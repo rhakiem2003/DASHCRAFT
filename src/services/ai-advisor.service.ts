@@ -60,8 +60,8 @@ export async function requestAiDashboardAdvice(
                 valueFieldId: widget.valueFieldId,
               }
             : widget.kind === 'textbox'
-              ? { kind: widget.kind, title: widget.title, content: widget.content.slice(0, 500) }
-              : { kind: widget.kind, title: widget.title, label: widget.label },
+              ? { kind: widget.kind, title: widget.title, hasUserNotes: widget.content.trim().length > 0 }
+              : { kind: widget.kind, title: widget.title, hasLabel: Boolean(widget.label?.trim()) },
       ),
     }
     const periodSummary = periodAnalysis ? (() => {

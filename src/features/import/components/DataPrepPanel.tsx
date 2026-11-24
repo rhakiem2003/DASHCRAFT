@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { toast } from 'sonner'
 import { Activity, AlertTriangle, ArrowRight, CircleCheck, Clock3, Database, ShieldCheck, Sparkles, WandSparkles } from 'lucide-react'
 import type { Dataset } from '@/domain/dataset.types'
 import { isBlank } from '@/lib/value-utils'
@@ -33,7 +34,7 @@ export function DataPrepPanel({
   problems: PrepProblem[]
   onAutoClean: () => void
   onApply: (problem: PrepProblem, fix: PrepFix) => void
-  onApplyBatch: (applications: PrepApplication[]) => void
+  onApplyBatch: (applications: PrepApplication[]) => Promise<boolean>
 }) {
   const [showAll, setShowAll] = useState(false)
   const [missingEnabled, setMissingEnabled] = useState<Record<string, boolean>>({})
@@ -48,6 +49,9 @@ export function DataPrepPanel({
     description: string
     applications: PrepApplication[]
     details: string[]
+    datasetId: string
+    datasetUpdatedAt: string
+    rowsSnapshot: Dataset['rows']
   } | null>(null)
   const quality = useMemo(() => {
     const totalCells = dataset.rowCount * dataset.columns.length
@@ -101,6 +105,9 @@ export function DataPrepPanel({
   const visible = showAll ? problems : problems.slice(0, MAX_VISIBLE_PROBLEMS)
   const hiddenCount = problems.length - visible.length
   const auditEntries = [...(dataset.prepAudit ?? [])].slice(-5).reverse()
+  const missingProblemsByColumn = useMemo(() => new Map(problems
+    .filter((problem) => problem.code === 'nulls' && problem.columnId)
+    .map((problem) => [problem.columnId!, problem])), [problems])
   const selectedMissingColumns = quality.columnsWithMissing.filter((column) => missingEnabled[column.id])
   const missingApplications = selectedMissingColumns
     .map((column) => createMissingFillApplication(
@@ -108,6 +115,7 @@ export function DataPrepPanel({
       column.id,
       missingStrategies[column.id] ?? (column.type === 'number' ? 'median' : column.type === 'text' ? 'unknown' : 'custom'),
       missingCustomValues[column.id] ?? '',
+      missingProblemsByColumn.get(column.id) ?? null,
     ))
     .filter((item): item is PrepApplication => item !== null)
   const missingConfigurationValid = selectedMissingColumns.length > 0
@@ -154,6 +162,9 @@ export function DataPrepPanel({
       title: 'Tinjau pengisian nilai kosong',
       description: 'Periksa kolom dan nilai pengganti berikut. Hanya kolom yang dicentang akan diubah; semua nilai yang sudah terisi tetap dipertahankan.',
       applications: missingApplications,
+      datasetId: dataset.id,
+      datasetUpdatedAt: dataset.updatedAt,
+      rowsSnapshot: dataset.rows,
       details: missingApplications.map(({ problem, fix }) => `${problem.title}: ${fix.label}. ${fix.description}`),
     })
   }
@@ -164,18 +175,34 @@ export function DataPrepPanel({
       title: 'Tinjau aturan duplikasi',
       description: duplicateResolution.fix.confirmation?.message ?? duplicateResolution.fix.description,
       applications: [{ problem: duplicateResolution.problem, fix: duplicateResolution.fix }],
+      datasetId: dataset.id,
+      datasetUpdatedAt: dataset.updatedAt,
+      rowsSnapshot: dataset.rows,
       details: [
-        `${duplicateResolution.duplicateCount} record tambahan · ${duplicateResolution.duplicateGroups} kelompok · ${duplicateResolution.conflictingGroups} kelompok dengan isi kolom lain berbeda.`,
+        `${duplicateMode === 'mark' ? duplicateResolution.markedCount : duplicateResolution.duplicateCount} record · ${duplicateResolution.duplicateGroups} kelompok · ${duplicateResolution.conflictingGroups} kelompok dengan isi kolom lain berbeda.`,
         duplicateResolution.fix.label,
       ],
     })
   }
 
-  function applyPendingPlan() {
+  async function applyPendingPlan() {
     if (!pendingPlan) return
-    onApplyBatch(pendingPlan.applications)
+    const isStale = pendingPlan.datasetId !== dataset.id
+      || pendingPlan.datasetUpdatedAt !== dataset.updatedAt
+      || pendingPlan.rowsSnapshot !== dataset.rows
+    if (isStale) {
+      toast.warning('Data berubah sejak ditinjau', {
+        description: 'Periksa ulang aturan Data Prep pada dataset terbaru sebelum menerapkannya.',
+      })
+      setPendingPlan(null)
+      setDuplicateDeleteAcknowledged(false)
+      return
+    }
+    const succeeded = await onApplyBatch(pendingPlan.applications)
+    if (!succeeded) return
     setPendingPlan(null)
     setMissingEnabled({})
+    setDuplicateDeleteAcknowledged(false)
   }
 
   return (
@@ -310,6 +337,7 @@ export function DataPrepPanel({
                 column.id,
                 strategy,
                 missingCustomValues[column.id] ?? '',
+                missingProblemsByColumn.get(column.id) ?? null,
               )
               const isCustom = strategy === 'custom'
               const inputType = column.type === 'number'
@@ -436,7 +464,10 @@ export function DataPrepPanel({
               type="checkbox"
               className="mt-0.5 size-4 shrink-0 accent-[var(--brand)]"
               checked={duplicateAllColumns}
-              onChange={(event) => setDuplicateAllColumns(event.target.checked)}
+              onChange={(event) => {
+                setDuplicateAllColumns(event.target.checked)
+                setDuplicateDeleteAcknowledged(false)
+              }}
             />
             <span>
               <span className="block text-xs font-semibold">Cocokkan seluruh kolom (baris identik)</span>
@@ -456,11 +487,14 @@ export function DataPrepPanel({
                       type="checkbox"
                       className="size-4 shrink-0 accent-[var(--brand)]"
                       checked={duplicateKeyColumnIds.includes(column.id)}
-                      onChange={(event) => setDuplicateKeyColumnIds((current) =>
-                        event.target.checked
-                          ? [...current, column.id]
-                          : current.filter((id) => id !== column.id),
-                      )}
+                      onChange={(event) => {
+                        setDuplicateKeyColumnIds((current) =>
+                          event.target.checked
+                            ? [...current, column.id]
+                            : current.filter((id) => id !== column.id),
+                        )
+                        setDuplicateDeleteAcknowledged(false)
+                      }}
                     />
                     <span className="truncate" title={column.displayName}>{column.displayName}</span>
                   </label>

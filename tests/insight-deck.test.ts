@@ -6,6 +6,7 @@ import { buildAutoInsights } from '@/services/insight.service'
 import { buildInsightSlides, findInsightSourceChart, insightSlideSnippet, type InsightDeckData } from '@/services/insight-deck.service'
 import { DASHBOARD_THEME_PRESETS } from '@/services/dashboard-theme.service'
 import { exportInsightDeckToPptx } from '@/services/insight-pptx-export.service'
+import JSZip from 'jszip'
 import { buildExportFileName } from '@/services/export.service'
 
 const columns: DatasetColumn[] = [
@@ -80,6 +81,13 @@ describe('buildInsightSlides', () => {
       columns,
       visibleCharts,
     )?.id).toBe('monthly-sales')
+    const wrongMetricChart = { ...monthlyChart, id: 'monthly-quantity', title: 'Quantity per Bulan', valueFieldId: 'quantity' }
+    const wrongAggregationChart = { ...monthlyChart, id: 'monthly-sales-average', aggregation: 'average' as const }
+    expect(findInsightSourceChart(
+      'Temuan: Total Sales naik dari Jan 2025 ke Des 2025.',
+      columns,
+      [wrongMetricChart, wrongAggregationChart],
+    )).toBeNull()
     expect(findInsightSourceChart(
       'Temuan: 146 nilai Sales berada di luar batas 1,5 × IQR.',
       columns,
@@ -164,6 +172,49 @@ describe('buildInsightSlides', () => {
     expect(productInsight).toContain('50%')
   })
 
+  it('ranks categories by average when the selected metric is unit price and ignores text sales aliases', () => {
+    const priceColumns: DatasetColumn[] = [
+      { id: 'salesNotes', originalName: 'Sales Notes', displayName: 'Sales Notes', type: 'text', nullCount: 0, distinctCount: 1, sampleValues: ['manual'], inferenceConfidence: 1, typeMismatchCount: 0 },
+      { id: 'product', originalName: 'Product', displayName: 'Produk', type: 'text', nullCount: 0, distinctCount: 2, sampleValues: ['A', 'B'], inferenceConfidence: 1, typeMismatchCount: 0 },
+      { id: 'price', originalName: 'Unit Price', displayName: 'Unit Price', type: 'number', nullCount: 0, distinctCount: 2, sampleValues: [10, 40], inferenceConfidence: 1, typeMismatchCount: 0 },
+    ]
+    const priceRows = [
+      ...Array.from({ length: 10 }, () => ({ salesNotes: 'manual', product: 'A', price: 10 })),
+      ...Array.from({ length: 2 }, () => ({ salesNotes: 'manual', product: 'B', price: 40 })),
+    ]
+    const priceDataset: Dataset = {
+      ...dataset,
+      rowCount: priceRows.length,
+      columns: priceColumns,
+      rows: priceRows,
+    }
+    const findings = buildAutoInsights(priceDataset)
+    const categoryLeader = findings.find((finding) => finding.includes('Produk:'))
+
+    expect(categoryLeader).toContain('B memiliki nilai Unit Price terukur tertinggi: 40')
+    expect(categoryLeader).not.toContain('A memiliki nilai Unit Price terukur tertinggi')
+  })
+
+  it('does not describe unit price or quantity trends as sales period drivers without a revenue metric', () => {
+    const metricColumns: DatasetColumn[] = [
+      { id: 'date', originalName: 'Order Date', displayName: 'Tanggal Order', type: 'date', nullCount: 0, distinctCount: 12, sampleValues: [], inferenceConfidence: 1, typeMismatchCount: 0 },
+      { id: 'quantity', originalName: 'Quantity', displayName: 'Quantity', type: 'number', nullCount: 0, distinctCount: 2, sampleValues: [1, 2], inferenceConfidence: 1, typeMismatchCount: 0 },
+      { id: 'price', originalName: 'Unit Price', displayName: 'Unit Price', type: 'number', nullCount: 0, distinctCount: 2, sampleValues: [10, 20], inferenceConfidence: 1, typeMismatchCount: 0 },
+    ]
+    const metricRows = Array.from({ length: 12 }, (_, index) => ({
+      date: (index < 6 ? '2025-01-' : '2025-02-') + String((index % 6) + 1).padStart(2, '0'),
+      quantity: index < 6 ? 1 : 2,
+      price: index < 6 ? 10 : 20,
+    }))
+    const metricDataset: Dataset = {
+      ...dataset,
+      rowCount: metricRows.length,
+      columns: metricColumns,
+      rows: metricRows,
+    }
+    expect(buildAutoInsights(metricDataset).some((finding) => finding.includes('Penjualan Quantity'))).toBe(false)
+    expect(buildAutoInsights(metricDataset).some((finding) => finding.includes('Penjualan Unit Price'))).toBe(false)
+  })
   it('decomposes period sales change and identifies segment drivers without AI', () => {
     const driverColumns: DatasetColumn[] = [
       { id: 'date', originalName: 'Order Date', displayName: 'Tanggal Order', type: 'date', nullCount: 0, distinctCount: 12, sampleValues: [], inferenceConfidence: 1, typeMismatchCount: 0 },
@@ -277,6 +328,70 @@ describe('buildInsightSlides', () => {
     }
   })
 
+  it('exports scatter charts with the configured numeric X and Y measures', async () => {
+    const scatterDataset: Dataset = {
+      ...dataset,
+      columns: [
+        ...columns,
+        { id: 'xMeasure', originalName: 'Ad Spend', displayName: 'Ad Spend', type: 'number', nullCount: 0, distinctCount: 2, sampleValues: [10, 20], inferenceConfidence: 1, typeMismatchCount: 0 },
+      ],
+      rows: [
+        { month: '2026-01-01', branch: 'Jakarta', sales: 120, xMeasure: 10 },
+        { month: '2026-02-01', branch: 'Bandung', sales: 180, xMeasure: 20 },
+      ],
+    }
+    const scatterDashboard: Dashboard = {
+      ...dashboard,
+      widgets: [{
+        id: 'scatter-sales',
+        kind: 'chart',
+        title: 'Ad Spend vs Sales',
+        visible: true,
+        order: 0,
+        chartType: 'scatter',
+        categoryFieldId: 'branch',
+        valueFieldId: 'sales',
+        secondaryValueFieldId: 'xMeasure',
+        aggregation: 'sum',
+        secondaryAggregation: 'sum',
+        dateGroup: 'day',
+        sort: 'none',
+        limit: 10,
+      }],
+    }
+    const scatterSlides = buildInsightSlides(scatterDashboard, scatterDataset)
+    const scatterDeck: InsightDeckData = {
+      dashboard: scatterDashboard,
+      dataset: scatterDataset,
+      rows: scatterDataset.rows,
+      filterState: {} as InsightDeckData['filterState'],
+      onFilterSelect: () => undefined,
+      kpis: [],
+      activeFilterCount: 0,
+      totalSlides: scatterSlides.length,
+      totalFindings: scatterSlides.filter((slide) => slide.kind === 'finding').length,
+      onStart: () => undefined,
+      onResetFilters: () => undefined,
+    }
+    const fileName = buildExportFileName(scatterDashboard.name, 'pptx')
+    try {
+      await exportInsightDeckToPptx(scatterDeck, DASHBOARD_THEME_PRESETS.blue)
+      const zip = await JSZip.loadAsync(readFileSync(fileName))
+      const chartEntry = Object.values(zip.files).find((entry) =>
+        entry.name.startsWith('ppt/charts/chart') && entry.name.endsWith('.xml'),
+      )
+      expect(chartEntry).toBeTruthy()
+      const chartXml = await chartEntry!.async('string')
+      expect(chartXml).toContain('<c:xVal>')
+      expect(chartXml).toContain('<c:yVal>')
+      expect(chartXml).toContain('<c:v>10</c:v>')
+      expect(chartXml).toContain('<c:v>120</c:v>')
+      expect(chartXml).toContain('<c:v>20</c:v>')
+      expect(chartXml).toContain('<c:v>180</c:v>')
+    } finally {
+      if (existsSync(fileName)) unlinkSync(fileName)
+    }
+  })
   it('exports a valid editable PowerPoint package with native chart objects', async () => {
     const exportDashboard = { ...dashboard, name: 'DASHCRAFT PPTX Smoke Test' }
     const exportSlides = buildInsightSlides(exportDashboard, dataset)

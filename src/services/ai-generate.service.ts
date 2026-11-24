@@ -3,11 +3,12 @@ import type { BentoPresetId, Dashboard, DashboardBackground, DashboardWidget } f
 import { deriveFilterConfigs } from './filter.service'
 import { applyWidgetJson } from './widget-code.service'
 import { presetSpanFor, sanitizeBentoSpan } from './bento.service'
+import { deriveFreeformFromBento } from './freeform-layout.service'
 import { createDefaultChartWidget, createDefaultKpiWidget, reindexWidgets } from '@/state/dashboard-widgets'
 import { GEMINI_KEY_STORAGE } from './ai-advisor.service'
 import { explainGeminiHttpError, GeminiHttpError, GEMINI_MODELS, isRetryableGeminiStatus, waitForRetry } from './gemini-api.service'
 
-const PRESETS: BentoPresetId[] = ['default', 'besar-kiri', 'besar-kanan', 'besar-atas']
+const PRESETS: BentoPresetId[] = ['default', 'besar-kiri', 'besar-kanan', 'besar-atas', 'kpi-fokus']
 const STREAM_TIMEOUT_MS = 90_000
 const STREAM_STALL_MS = 35_000
 const MAX_TRANSIENT_RETRIES = 1
@@ -317,7 +318,7 @@ export function buildDashboardFromPlan(plan: Record<string, unknown>, dataset: D
     throw new Error('AI tidak menghasilkan widget yang valid untuk data ini. Coba deskripsi lain atau periksa kolom dataset.')
   }
 
-  const widgets = reindexWidgets(built)
+  const widgets = deriveFreeformFromBento(reindexWidgets(built), preset)
 
   const now = new Date().toISOString()
   const name = typeof plan.name === 'string' && plan.name.trim() ? plan.name.trim() : `Dashboard AI ${dataset.name}`
@@ -329,7 +330,7 @@ export function buildDashboardFromPlan(plan: Record<string, unknown>, dataset: D
     updatedAt: now,
     widgets,
     filters: deriveFilterConfigs(columns),
-    layout: { mode: 'freeform' },
+    layout: { mode: 'freeform', preset },
   }
   const background = sanitizeBackground(plan.background)
   if (background) dashboard.background = background

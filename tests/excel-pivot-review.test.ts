@@ -50,6 +50,71 @@ describe('Excel Native PivotTable Review', () => {
     expect(wb).toContain('<pivotCache cacheId="1"')
   })
 
+  it('creates non-overlapping PivotTables with valid OOXML references and skips unsupported distinct count', async () => {
+    const multiDashboard: Dashboard = {
+      ...dashboard,
+      widgets: [
+        dashboard.widgets[0]!,
+        {
+          ...dashboard.widgets[0]!,
+          id: 'c2',
+          title: 'Average Pivot',
+          order: 1,
+          aggregation: 'average',
+        },
+        {
+          ...dashboard.widgets[0]!,
+          id: 'c3',
+          title: 'Distinct Customers',
+          order: 2,
+          aggregation: 'distinctCount',
+        },
+      ],
+    }
+    const blob = buildDashboardExcelBlob(multiDashboard, dataset, rows)
+    const entries = readStoredZip(new Uint8Array(await blob.arrayBuffer()))
+    const parts = entries.filter((entry) => /^xl\/pivotTables\/pivotTable\d+\.xml$/.test(entry.path))
+    expect(parts).toHaveLength(2)
+
+    const locations = parts.map((entry) => (entry.content as string).match(/<location ref="([^"]+)"/)?.[1])
+    expect(new Set(locations).size).toBe(2)
+    expect(locations.every((value) => value && value !== 'A3:B10')).toBe(true)
+
+    const worksheetRels = entries.find((entry) => entry.path === 'xl/worksheets/_rels/sheet2.xml.rels')?.content as string
+    const worksheet = entries.find((entry) => entry.path === 'xl/worksheets/sheet2.xml')?.content as string
+    expect((worksheetRels.match(/relationships\/pivotTable/g) ?? [])).toHaveLength(2)
+    expect(worksheet).toContain('<pivotTableParts count="2">')
+    expect(worksheet).toContain('<pivotTablePart r:id="rId1"/>')
+    expect(worksheet).toContain('<pivotTablePart r:id="rId2"/>')
+    expect(worksheet).not.toContain('<pivotTables')
+
+    for (let index = 1; index <= 2; index += 1) {
+      const relationPath = 'xl/pivotTables/_rels/pivotTable' + index + '.xml.rels'
+      const relation = entries.find((entry) => entry.path === relationPath)
+      expect(relation?.content).toContain('relationships/pivotCacheDefinition')
+      expect(relation?.content).toContain('../pivotCache/pivotCacheDefinition1.xml')
+    }
+    const cache = entries.find((entry) => entry.path === 'xl/pivotCache/pivotCacheDefinition1.xml')?.content as string
+    expect(cache).toContain('refreshOnLoad="1"')
+    expect(cache).not.toContain('r:id="rId1"')
+  })
+
+  it('uses normalized unique Data headers in the PivotCache', async () => {
+    const duplicateDataset: Dataset = {
+      ...dataset,
+      columns: [
+        columns[0]!,
+        columns[1]!,
+        { ...columns[1]!, id: 'val2', originalName: 'Value 2', displayName: 'Value' },
+      ],
+      rows: rows.map((row) => ({ ...row, val2: 99 })),
+      rowCount: 2,
+    }
+    const blob = buildDashboardExcelBlob(dashboard, duplicateDataset, duplicateDataset.rows)
+    const entries = readStoredZip(new Uint8Array(await blob.arrayBuffer()))
+    const cache = entries.find((entry) => entry.path === 'xl/pivotCache/pivotCacheDefinition1.xml')?.content as string
+    expect(cache).toContain('name="Value (2)"')
+  })
   it('correctly maps the data range to the pivot cache', async () => {
     const blob = buildDashboardExcelBlob(dashboard, dataset, rows)
     const entries = readStoredZip(new Uint8Array(await blob.arrayBuffer()))

@@ -275,12 +275,26 @@ function buildChartSeries(chart: ChartWidgetConfig, columns: DatasetColumn[], ro
   }
   const data = aggregateSeries(rows, {
     ...base,
-    secondaryValueField: chart.chartType === 'combo' ? findDatasetColumn(columns, chart.secondaryValueFieldId) : undefined,
+    secondaryValueField: chart.chartType === 'combo' || chart.chartType === 'scatter' ? findDatasetColumn(columns, chart.secondaryValueFieldId) : undefined,
     secondaryAggregation: chart.secondaryAggregation ?? 'sum',
     comparisonType: chart.comparisonType,
     comparisonValue: chart.comparisonValue,
   })
   const series = [{ name: value?.displayName ?? 'Nilai', values: data.points.map((point) => point.value) }]
+  if (chart.chartType === 'scatter') {
+    const points = data.points.filter((point) =>
+      typeof point.secondaryValue === 'number' && Number.isFinite(point.secondaryValue) && Number.isFinite(point.value),
+    )
+    return {
+      labels: points.map((point) => point.label),
+      series: [{ name: value?.displayName ?? 'Y', values: points.map((point) => point.value) }],
+      scatterXValues: points.map((point) => point.secondaryValue as number),
+      scatterYValues: points.map((point) => point.value),
+      scatterXName: findDatasetColumn(columns, chart.secondaryValueFieldId)?.displayName ?? 'X',
+      category,
+      table: false,
+    }
+  }
   if (chart.chartType === 'combo') {
     const secondary = data.points.map((point) => point.secondaryValue ?? 0)
     if (secondary.some((number) => number !== 0)) series.push({ name: 'Seri kedua', values: secondary })
@@ -390,11 +404,16 @@ function addNativeChart(slide: pptxgen.Slide, chart: ChartWidgetConfig, deck: In
       : chart.chartType === 'area' ? 'area'
         : chart.chartType === 'scatter' ? 'scatter'
           : 'bar'
-  const chartData = prepared.series.map((series) => ({
-    name: series.name,
-    labels: prepared.labels,
-    values: series.values,
-  }))
+  const chartData = chart.chartType === 'scatter' && 'scatterXValues' in prepared
+    ? [
+        { name: prepared.scatterXName, values: prepared.scatterXValues },
+        { name: prepared.series[0]?.name ?? 'Y', values: prepared.scatterYValues },
+      ]
+    : prepared.series.map((series) => ({
+        name: series.name,
+        labels: prepared.labels,
+        values: series.values,
+      }))
   slide.addChart(chartType, chartData, {
     x, y, w, h,
     catAxisLabelFontFace: FONT_BODY, catAxisLabelFontSize: 9,
@@ -427,10 +446,16 @@ function addChartSlide(slide: pptxgen.Slide, chart: ChartWidgetConfig, deck: Ins
   addCard(slide, theme, M, 1.48, 12.16, 5.35, cardFill)
   const category = findDatasetColumn(deck.dataset.columns, chart.categoryFieldId)
   const value = findDatasetColumn(deck.dataset.columns, chart.valueFieldId)
-  slide.addText([
+  slide.addText(chart.chartType === 'scatter' ?
+    [
+      { text: findDatasetColumn(deck.dataset.columns, chart.secondaryValueFieldId)?.displayName ?? 'X', options: { bold: true } },
+      { text: '  ×  ' + (value?.displayName ?? 'Y'), options: { bold: false } },
+    ] :
+    [
     { text: category ? category.displayName : 'Kategori', options: { bold: true } },
     { text: '  ·  ' + (value?.displayName ?? 'Jumlah'), options: { bold: false } },
-  ], {
+    ],
+    {
     x: M + 0.25, y: 1.68, w: 11.6, h: 0.22, fontFace: FONT_BODY,
     fontSize: 9, color: hex(theme.text), margin: 0,
   })
@@ -564,7 +589,7 @@ export async function exportInsightDeckToPptx(
     const slide = presentation.addSlide()
     addInsightSlide(slide, insight, deck, theme, page++)
     if (!insight.chart) {
-      const evidence = buildInsightEvidence(insight.text, deck.dataset, deck.rows)
+      const evidence = buildInsightEvidence(insight.evidenceText, deck.dataset, deck.rows)
       if (evidence) {
         addFindingEvidencePage(presentation.addSlide(), evidence, deck, theme, page++, insight.label)
       }

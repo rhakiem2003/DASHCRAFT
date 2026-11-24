@@ -114,7 +114,7 @@ function CoverSlide({ deck }: { deck: InsightDeckData }) {
 
 function FindingSlide({ slide, deck }: { slide: Extract<InsightSlide, { kind: 'finding' }>; deck: InsightDeckData }) {
   const { dataset, rows, filterState, onFilterSelect, totalFindings, onSaveInsightEdit } = deck
-  const evidence = buildInsightEvidence(slide.text, dataset, rows)
+  const evidence = buildInsightEvidence(slide.evidenceText, dataset, rows)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(slide.text)
   const [saving, setSaving] = useState(false)

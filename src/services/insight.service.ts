@@ -11,9 +11,29 @@ function normalizeFieldName(value: string): string {
 }
 
 function findNamedColumn(columns: DatasetColumn[], aliases: string[]): DatasetColumn | undefined {
+  const normalizedAliases = aliases.map(normalizeFieldName)
+  const exact = columns.find((column) =>
+    normalizedAliases.includes(normalizeFieldName(column.originalName))
+    || normalizedAliases.includes(normalizeFieldName(column.displayName)),
+  )
+  if (exact) return exact
   return columns.find((column) => {
     const name = normalizeFieldName(column.originalName + ' ' + column.displayName)
-    return aliases.some((alias) => name.includes(alias))
+    return normalizedAliases.some((alias) => name.includes(alias))
+  })
+}
+
+function findMeasurableNamedColumn(columns: DatasetColumn[], aliases: string[]): DatasetColumn | undefined {
+  const normalizedAliases = aliases.map(normalizeFieldName)
+  const exact = columns.find((column) => canMeasure(column) && (
+    normalizedAliases.includes(normalizeFieldName(column.originalName))
+    || normalizedAliases.includes(normalizeFieldName(column.displayName))
+  ))
+  if (exact) return exact
+  return columns.find((column) => {
+    if (!canMeasure(column)) return false
+    const name = normalizeFieldName(column.originalName + ' ' + column.displayName)
+    return normalizedAliases.some((alias) => name.includes(alias))
   })
 }
 
@@ -271,13 +291,13 @@ export function buildAutoInsights(dataset: Dataset): string[] {
     (count, column) => count + (matchesType(row[column.id], column.type) ? 0 : 1),
     0,
   ), 0)
-  const revenueColumn = findNamedColumn(dataset.columns, [
+  const revenueColumn = findMeasurableNamedColumn(dataset.columns, [
     'revenue', 'sales amount', 'sales value', 'sales', 'pendapatan', 'omzet', 'nilai penjualan',
   ])
-  const unitColumn = findNamedColumn(dataset.columns, [
+  const unitColumn = findMeasurableNamedColumn(dataset.columns, [
     'units sold', 'unit sold', 'quantity', 'qty', 'jumlah unit', 'kuantitas', 'volume unit',
   ])
-  const priceColumn = findNamedColumn(dataset.columns, [
+  const priceColumn = findMeasurableNamedColumn(dataset.columns, [
     'unit price', 'selling price', 'price', 'harga satuan', 'harga jual', 'harga',
   ])
 
@@ -435,14 +455,20 @@ export function buildAutoInsights(dataset: Dataset): string[] {
   if (primaryMetric) {
     for (const group of grouped.values()) {
       if (group.overflow || group.categories.size < 2) continue
-      const ranked = [...group.categories].filter(([, stat]) => stat.validRows > 0)
-        .sort((a, b) => b[1].total - a[1].total)
+      const ranked = [...group.categories]
+        .filter(([, stat]) => stat.validRows > 0)
+        .map(([label, stat]) => ({
+          label,
+          stat,
+          value: primaryMetric.mode === 'average' ? stat.total / stat.validRows : stat.total,
+        }))
+        .sort((a, b) => b.value - a.value)
       const leader = ranked[0]
       if (!leader) continue
-      const [label, stat] = leader
+      const { label, stat, value: leaderValue } = leader
       insights.push(formatInsight(
         group.column.displayName + ': ' + label + ' memiliki nilai ' + primaryMetric.column.displayName + ' terukur tertinggi: ' +
-          formatNumber(stat.total) + '.',
+          formatNumber(leaderValue) + '.',
         group.column.displayName + ' muncul pada ' + formatNumber(stat.rows) + ' baris; nilai metrik valid tersedia pada ' +
           formatNumber(stat.validRows) + '/' + formatNumber(stat.rows) + ' baris (' + pct(stat.validRows, stat.rows) +
           '). Label kategori tersedia pada ' + formatNumber(group.labeledRows) + '/' + formatNumber(rowCount) +
@@ -593,7 +619,7 @@ export function buildAutoInsights(dataset: Dataset): string[] {
     }
   }
 
-  const periodDrivers = buildPeriodDriverInsights(dataset, dateColumn, primaryMetric?.column, unitColumn)
+  const periodDrivers = revenueColumn ? buildPeriodDriverInsights(dataset, dateColumn, revenueColumn, unitColumn) : []
   return [...periodDrivers, ...insights].slice(0, 14)
 }
 

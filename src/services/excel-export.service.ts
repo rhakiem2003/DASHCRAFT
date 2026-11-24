@@ -13,6 +13,7 @@ import {
   updateContentTypes,
   updateWorkbookRels,
   updateWorkbookXml,
+  nextRelationshipId,
 } from './excel/xml-templates'
 
 type ExcelCell = string | number | boolean | Date | null
@@ -346,67 +347,103 @@ function addPivotTableParts(
   dashboard: Dashboard,
   dataset: Dataset,
   dataRange: string,
+  headers: string[],
+  pivotStartRow: number,
 ): void {
-  const columnNames = dataset.columns.map((c) => c.displayName)
-  const cacheDefinition = generatePivotCacheDefinition(dataset.columns.length, columnNames, dataRange)
+  // Excel's native PivotTable UI has no portable distinct-count aggregation
+  // unless the workbook uses the Data Model. Keep the accurate static summary,
+  // but do not silently create a Sum PivotTable for that chart.
+  const charts = dashboard.widgets.filter((widget): widget is ChartWidgetConfig =>
+    widget.visible
+    && widget.kind === 'chart'
+    && widget.aggregation !== 'distinctCount'
+    && dataset.columns.some((column) => column.id === widget.categoryFieldId)
+    && dataset.columns.some((column) => column.id === widget.valueFieldId),
+  )
+  if (charts.length === 0) return
 
-  // 1. Add Pivot Cache
+  const cacheDefinition = generatePivotCacheDefinition(dataset.columns.length, headers, dataRange)
   entries.push({ path: 'xl/pivotCache/pivotCacheDefinition1.xml', content: cacheDefinition })
 
-  // 2. Add Pivot Tables for each chart
-  const charts = dashboard.widgets.filter((w): w is ChartWidgetConfig => w.visible && w.kind === 'chart')
+  const pivotSheetPath = 'xl/worksheets/sheet2.xml'
+  const pivotRelsPath = 'xl/worksheets/_rels/sheet2.xml.rels'
+  const existingPivotRels = entries.find((entry) => entry.path === pivotRelsPath)?.content
+  let pivotRels: string = typeof existingPivotRels === 'string'
+    ? existingPivotRels
+    : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>'
+
+  const worksheetPartRefs: string[] = []
   charts.forEach((widget, index) => {
     const tableId = index + 1
-    const categoryIdx = dataset.columns.findIndex(c => c.id === widget.categoryFieldId)
-    const valueIdx = dataset.columns.findIndex(c => c.id === widget.valueFieldId)
-
-    if (categoryIdx === -1 || valueIdx === -1) return
+    const categoryIdx = dataset.columns.findIndex((column) => column.id === widget.categoryFieldId)
+    const valueIdx = dataset.columns.findIndex((column) => column.id === widget.valueFieldId)
+    const locationStart = pivotStartRow + index * 10
+    const locationRef = 'A' + locationStart + ':B' + (locationStart + 7)
+    const pivotName = 'DashcraftPivot' + tableId
 
     const pivotTable = generatePivotTable(
-      widget.title || `PivotTable${tableId}`,
-      1, // cacheId
+      pivotName,
+      1,
       categoryIdx,
       valueIdx,
-      widget.aggregation
+      widget.aggregation,
+      locationRef,
+      dataset.columns.length,
+      headers[valueIdx] ?? 'Nilai',
     )
-    entries.push({ path: `xl/pivotTables/pivotTable${tableId}.xml`, content: pivotTable })
+    const pivotTablePath = 'xl/pivotTables/pivotTable' + tableId + '.xml'
+    entries.push({ path: pivotTablePath, content: pivotTable })
 
-    // Add relationship from Pivot sheet to PivotTable
-    const pivotRelsPath = 'xl/worksheets/_rels/sheet2.xml.rels'
-    let pivotRels = entries.find(e => e.path === pivotRelsPath)?.content as string || '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-    if (!pivotRels.includes('</Relationships>')) pivotRels += '</Relationships>'
+    // Each worksheet relationship points to exactly one unique PivotTable part.
+    const relId = 'rId' + nextRelationshipId(pivotRels)
+    const worksheetRel = '<Relationship Id="' + relId + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable" Target="../pivotTables/pivotTable' + tableId + '.xml"/>'
+    pivotRels = pivotRels.replace('</Relationships>', worksheetRel + '</Relationships>')
+    worksheetPartRefs.push('<pivotTablePart r:id="' + relId + '"/>')
 
-    const relId = `rId${tableId}`
-    const newRel = `<Relationship Id="${relId}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable" Target="../pivotTables/pivotTable${tableId}.xml"/>`
-    pivotRels = pivotRels.replace('</Relationships>', `${newRel}</Relationships>`)
-
-    const existingRelIdx = entries.findIndex(e => e.path === pivotRelsPath)
-    if (existingRelIdx !== -1) entries[existingRelIdx].content = pivotRels
-    else entries.push({ path: pivotRelsPath, content: pivotRels })
-
-    // Update Pivot worksheet to include tablePart
-    const pivotSheetPath = 'xl/worksheets/sheet2.xml'
-    const pivotSheet = entries.find(e => e.path === pivotSheetPath)!
-    const sheetXml = pivotSheet.content as string
-    if (!sheetXml.includes('<pivotTables')) {
-      pivotSheet.content = sheetXml.replace('</worksheet>', `<pivotTables count="${charts.length}"><pivotTable r:id="rId1"/></pivotTables></worksheet>`)
-    } else {
-      pivotSheet.content = sheetXml.replace('</pivotTables>', `<pivotTable r:id="${relId}"/></pivotTables>`)
-    }
+    // A PivotTable part must point back to the shared PivotCache definition.
+    const tableRelationships = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition1.xml"/>' +
+      '</Relationships>'
+    entries.push({
+      path: 'xl/pivotTables/_rels/pivotTable' + tableId + '.xml.rels',
+      content: tableRelationships,
+    })
   })
 
-  // 3. Register in Workbook and [Content_Types]
-  const ctEntry = entries.find(e => e.path === '[Content_Types].xml')!
-  ctEntry.content = updateContentTypes(ctEntry.content as string, charts.length)
+  const relIndex = entries.findIndex((entry) => entry.path === pivotRelsPath)
+  if (relIndex >= 0) entries[relIndex]!.content = pivotRels
+  else entries.push({ path: pivotRelsPath, content: pivotRels })
 
-  const wbRelsEntry = entries.find(e => e.path === 'xl/_rels/workbook.xml.rels')!
-  const nextRelId = (wbRelsEntry.content.toString().match(/rId(\d+)/g)?.length ?? 10) + 1
-  wbRelsEntry.content = updateWorkbookRels(wbRelsEntry.content as string, nextRelId)
+  const pivotSheet = entries.find((entry) => entry.path === pivotSheetPath)
+  if (!pivotSheet || typeof pivotSheet.content !== 'string') {
+    throw new Error('Pivot worksheet is missing while creating native PivotTables.')
+  }
+  const worksheetXml = pivotSheet.content
+  const pivotTableParts = '<pivotTableParts count="' + charts.length + '">' +
+    worksheetPartRefs.join('') + '</pivotTableParts>'
+  if (worksheetXml.includes('<pivotTableParts')) {
+    pivotSheet.content = worksheetXml.replace(/<pivotTableParts\b[\s\S]*?<\/pivotTableParts>/, pivotTableParts)
+  } else if (worksheetXml.includes('<extLst>')) {
+    pivotSheet.content = worksheetXml.replace('<extLst>', pivotTableParts + '<extLst>')
+  } else {
+    pivotSheet.content = worksheetXml.replace('</worksheet>', pivotTableParts + '</worksheet>')
+  }
 
-  const wbEntry = entries.find(e => e.path === 'xl/workbook.xml')!
-  wbEntry.content = updateWorkbookXml(wbEntry.content as string, 1, nextRelId)
+  const contentTypesEntry = entries.find((entry) => entry.path === '[Content_Types].xml')
+  const workbookRelsEntry = entries.find((entry) => entry.path === 'xl/_rels/workbook.xml.rels')
+  const workbookEntry = entries.find((entry) => entry.path === 'xl/workbook.xml')
+  if (!contentTypesEntry || typeof contentTypesEntry.content !== 'string'
+    || !workbookRelsEntry || typeof workbookRelsEntry.content !== 'string'
+    || !workbookEntry || typeof workbookEntry.content !== 'string') {
+    throw new Error('Workbook metadata is incomplete while creating native PivotTables.')
+  }
+
+  contentTypesEntry.content = updateContentTypes(contentTypesEntry.content, charts.length)
+  const workbookRelId = nextRelationshipId(workbookRelsEntry.content)
+  workbookRelsEntry.content = updateWorkbookRels(workbookRelsEntry.content, workbookRelId)
+  workbookEntry.content = updateWorkbookXml(workbookEntry.content, 1, workbookRelId)
 }
-
 export function buildDashboardExcelBlob(
   dashboard: Dashboard,
   dataset: Dataset,
@@ -470,7 +507,7 @@ export function buildDashboardExcelBlob(
       e: { r: dataRows.length - 1, c: headers.length - 1 },
     })
     addDataTable(entries, headers, range)
-    addPivotTableParts(entries, dashboard, dataset, range)
+    addPivotTableParts(entries, dashboard, dataset, range, headers, pivotRows.length + 2)
   }
   if (snapshot) {
     if (snapshot.width <= 0 || snapshot.height <= 0) throw new Error('Ukuran snapshot dashboard tidak valid.')

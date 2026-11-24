@@ -71,6 +71,42 @@ describe('period-level Insight analysis', () => {
     expect(analysis?.lowest?.key).toBe('2026-01')
   })
 
+  it('applies the exact selected date range before monthly aggregation', () => {
+    const dataset = makeDataset([
+      { date: '2026-01-15', sales: 900 },
+      { date: '2026-02-15', sales: 150 },
+      { date: '2026-03-15', sales: 700 },
+    ])
+    const analysis = buildPeriodAnalysis(dataset, dataset.rows, 'month', 'date', {
+      start: '2026-02-01',
+      end: '2026-02-28',
+    })
+
+    expect(analysis?.buckets.map((bucket) => bucket.key)).toEqual(['2026-02'])
+    expect(analysis?.buckets[0]?.value).toBe(150)
+    expect(analysis?.datedRows).toBe(1)
+    expect(analysis?.validRows).toBe(1)
+  })
+
+  it('reports a largest decrease only when at least one negative period delta exists', () => {
+    const increasing = makeDataset([
+      { date: '2026-01-15', sales: 100 },
+      { date: '2026-02-15', sales: 120 },
+      { date: '2026-03-15', sales: 140 },
+    ])
+    const decreasing = makeDataset([
+      { date: '2026-01-15', sales: 140 },
+      { date: '2026-02-15', sales: 120 },
+      { date: '2026-03-15', sales: 100 },
+    ])
+    const up = buildPeriodAnalysis(increasing, increasing.rows, 'month')
+    const down = buildPeriodAnalysis(decreasing, decreasing.rows, 'month')
+
+    expect(up?.largestIncrease?.delta).toBe(20)
+    expect(up?.largestDecrease).toBeNull()
+    expect(down?.largestIncrease).toBeNull()
+    expect(down?.largestDecrease?.delta).toBe(-20)
+  })
   it('automatically chooses daily for a short range and monthly for a long range', () => {
     const daily = makeDataset([
       { date: '2026-06-01', sales: 12 },

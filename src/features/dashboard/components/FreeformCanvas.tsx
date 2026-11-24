@@ -119,10 +119,16 @@ export const FreeformCanvas = forwardRef<FreeformCanvasRef, FreeformCanvasProps>
   }, [fit, isEditing, mobileStacked])
 
   const positionedWidgets = useMemo(() => ensureFreeformPositions(widgets), [widgets])
+  // Hidden cards remain persisted at their original coordinates, but must not
+  // determine the height or scale of the visible canvas.
+  const visibleWidgets = useMemo(
+    () => positionedWidgets.filter((widget) => widget.visible !== false),
+    [positionedWidgets],
+  )
   const mobileView = mobileStacked && !isEditing
   const renderWidgets = useMemo(
-    () => mobileView ? stackFreeformWidgetsForMobile(positionedWidgets) : positionedWidgets,
-    [mobileView, positionedWidgets],
+    () => mobileView ? stackFreeformWidgetsForMobile(visibleWidgets) : visibleWidgets,
+    [mobileView, visibleWidgets],
   )
   const maxCanvasHeight = getFreeformCanvasHeight(renderWidgets, mobileView ? 320 : 800)
   const widthScale = containerWidth / FREEFORM_CANVAS_WIDTH
@@ -152,7 +158,7 @@ export const FreeformCanvas = forwardRef<FreeformCanvasRef, FreeformCanvasProps>
   }, [widgets, positionedWidgets, onEditingChange, fit, isEditing])
 
   // Legacy dashboards may not have persisted `visible`; only explicit false hides a widget.
-  const activeWidgets = renderWidgets.filter((widget) => widget.visible !== false)
+  const activeWidgets = renderWidgets
 
   useEffect(() => {
     if (!widgets.some((widget) => !widget.freeformPos)) return
@@ -169,6 +175,14 @@ export const FreeformCanvas = forwardRef<FreeformCanvasRef, FreeformCanvasProps>
     setHistory(newHistory)
     setHistoryIndex(newHistory.length - 1)
     onWidgetsChange(nextWidgets)
+  }
+
+  function updateWidgetContent(widgetId: string, updates: Partial<DashboardWidget>) {
+    const nextWidgets = positionedWidgets.map((item) => item.id === widgetId
+      ? ({ ...item, ...updates } as DashboardWidget)
+      : item,
+    )
+    pushHistory(nextWidgets)
   }
 
   function handleUndo() {
@@ -379,7 +393,7 @@ export const FreeformCanvas = forwardRef<FreeformCanvasRef, FreeformCanvasProps>
                       selected={isSelected}
                       isEditing={isEditing}
                       onSelect={() => onSelect(widget.id)}
-                      onUpdate={(updated) => onWidgetsChange(positionedWidgets.map((item) => item.id === widget.id ? ({ ...widget, ...updated } as DashboardWidget) : item))}
+                      onUpdate={(updated) => updateWidgetContent(widget.id, updated)}
                       onDelete={() => onDelete(widget)}
                     />
                   ) : widget.kind === 'container' ? (
@@ -388,7 +402,7 @@ export const FreeformCanvas = forwardRef<FreeformCanvasRef, FreeformCanvasProps>
                       selected={isSelected}
                       isEditing={isEditing}
                       onSelect={() => onSelect(widget.id)}
-                      onUpdate={(updated) => onWidgetsChange(positionedWidgets.map((item) => item.id === widget.id ? ({ ...widget, ...updated } as DashboardWidget) : item))}
+                      onUpdate={(updated) => updateWidgetContent(widget.id, updated)}
                       onDelete={() => onDelete(widget)}
                     />
                   ) : (

@@ -157,7 +157,7 @@ export function buildInsightEvidence(
     method = 'Periksa nilai mentah pada kolom terkait. Format lokal atau nilai sah juga dapat memicu mismatch; bukan otomatis kesalahan input.'
   }
 
-  if (selected.length === 0 && metric) {
+  if (selected.length === 0 && metric && normalize(headline).includes(normalize(metric.displayName))) {
     const categoryMatch = headline.match(/^([^:]{1,80}):\s*(.+?)\s+memiliki nilai\s+.+?\s+terukur tertinggi/i)
     if (categoryMatch) {
       const dimension = findColumn(dataset.columns, categoryMatch[1]!.trim())
@@ -195,7 +195,7 @@ export function buildInsightEvidence(
     }
   }
 
-  if (selected.length === 0 && metric) {
+  if (selected.length === 0 && metric && normalize(headline).includes(normalize(metric.displayName))) {
     const valued = rows.map((row) => ({ row, value: toNumber(row[metric!.id]) }))
       .filter((entry): entry is { row: DatasetRow; value: number } => entry.value !== null)
       .sort((a, b) => b.value - a.value)
@@ -219,9 +219,9 @@ export function buildInsightEvidence(
     selected = [0, Math.floor(rows.length / 2), rows.length - 1]
       .filter((index, position, all) => all.indexOf(index) === position)
       .map((index, position) => ({ row: rows[index]!, label: 'Contoh baris ' + (position + 1) }))
-    totalMatchingRows = rows.length
-    summary = selected.length + ' contoh dari ' + rows.length.toLocaleString('id-ID') + ' baris yang dianalisis.'
-    method = 'Contoh dipilih dari awal, tengah, dan akhir data. Tidak ada pola baris spesifik yang dapat dipetakan secara aman ke temuan ini.'
+    totalMatchingRows = 0
+    summary = selected.length + ' contoh umum dari dataset. Contoh ini tidak ditandai sebagai baris yang cocok dengan temuan.'
+    method = 'Sampel awal, tengah, dan akhir hanya memberi konteks isi dataset; bukan bukti yang cocok secara spesifik dengan temuan ini.'
   }
 
   if (selected.length === 0) return null

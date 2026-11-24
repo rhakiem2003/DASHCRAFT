@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useDashboardStore } from '@/state/dashboard-store'
+import { datasetRepository } from '@/db/repositories/dataset.repository'
 import type { ColumnType } from '@/domain/dataset.types'
 import type { BentoPresetId, Dashboard } from '@/domain/dashboard.types'
 import { formatRelativeTime } from '@/lib/formatters'
@@ -131,14 +132,23 @@ export function DataPreviewPage() {
     })
   }
 
-  const handleApplyBatch = (applications: PrepApplication[]) => {
-    if (applications.length === 0) return
+  const handleApplyBatch = async (applications: PrepApplication[]): Promise<boolean> => {
+    if (applications.length === 0) return false
     const updated = applyPrepFixes(dataset, applications)
-    addDataset(updated)
-    const affected = applications.reduce((total, application) => total + application.problem.affectedCount, 0)
-    toast.success(`${applications.length} aturan Data Prep diterapkan`, {
-      description: `${affected.toLocaleString('id-ID')} sel/record terdampak. Tindakan tersimpan pada riwayat Data Prep.`,
-    })
+    try {
+      await datasetRepository.save(updated)
+      addDataset(updated)
+      const affected = applications.reduce((total, application) => total + application.problem.affectedCount, 0)
+      toast.success(applications.length + ' aturan Data Prep diterapkan', {
+        description: affected.toLocaleString('id-ID') + ' sel/record terdampak. Perubahan sudah disimpan secara lokal.',
+      })
+      return true
+    } catch {
+      toast.error('Perubahan Data Prep belum tersimpan', {
+        description: 'Penyimpanan lokal gagal. Data yang sedang digunakan tidak diubah; coba lagi setelah ruang penyimpanan tersedia.',
+      })
+      return false
+    }
   }
 
   return (
@@ -237,7 +247,7 @@ export function DataPreviewPage() {
           : 'min-w-0'
         }>
           <DataPrepPanel
-            key={dataset.id}
+            key={dataset.id + ':' + dataset.updatedAt}
             dataset={dataset}
             problems={problems}
             onAutoClean={handleAutoClean}

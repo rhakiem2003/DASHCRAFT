@@ -4,7 +4,7 @@ import type {
   DatasetColumn,
   DatasetRow,
 } from '@/domain/dataset.types'
-import { distinctKey, isBlank, matchesType, toDate, toNumber } from '@/lib/value-utils'
+import { distinctKey, isBlank, matchesType, toBoolean, toDate, toNumber } from '@/lib/value-utils'
 import {
   profileColumns,
   refreshLabelWarnings,
@@ -137,6 +137,12 @@ function detectTypeMismatch(column: DatasetColumn, rows: DatasetRow[]): PrepProb
         label: `Kosongkan ${column.typeMismatchCount} nilai tidak cocok`,
         description: 'Nilai yang tidak cocok dijadikan kosong agar perhitungan angka tetap akurat. Baris tidak dihapus.',
         recommended: false,
+        confirmation: {
+          title: 'Kosongkan nilai yang tidak cocok pada ' + column.displayName + '?',
+          message: column.typeMismatchCount + ' nilai akan diubah menjadi kosong (null). Nilai aslinya tidak dapat dipulihkan melalui Undo Data Prep setelah perubahan tersimpan. Periksa data sumber sebelum melanjutkan.',
+          confirmLabel: 'Kosongkan nilai',
+          variant: 'destructive',
+        },
         transform: (currentRows, columnId) =>
           currentRows.map((row) =>
             matchesType(row[columnId], column.type)
@@ -286,12 +292,22 @@ function detectLabelInconsistency(
 }
 
 function median(values: number[]): number | null {
-  if (values.length === 0) return null
+  if (values.length === 0 || values.some((value) => !Number.isFinite(value))) return null
   const sorted = [...values].sort((a, b) => a - b)
   const middle = Math.floor(sorted.length / 2)
-  return sorted.length % 2 === 0
-    ? (sorted[middle - 1] + sorted[middle]) / 2
+  const value = sorted.length % 2 === 0
+    ? sorted[middle - 1] / 2 + sorted[middle] / 2
     : sorted[middle]
+  return Number.isFinite(value) ? value : null
+}
+
+function safeMean(values: number[]): number | null {
+  if (values.length === 0 || values.some((value) => !Number.isFinite(value))) return null
+  const scale = values.reduce((maximum, value) => Math.max(maximum, Math.abs(value)), 0)
+  if (scale === 0) return 0
+  const normalizedMean = values.reduce((total, value) => total + value / scale, 0) / values.length
+  const value = normalizedMean * scale
+  return Number.isFinite(value) ? value : null
 }
 
 function makeMissingIndicatorId(column: DatasetColumn, columns: DatasetColumn[]): string {
@@ -681,6 +697,7 @@ export interface DuplicateResolution {
   duplicateCount: number
   duplicateGroups: number
   conflictingGroups: number
+  markedCount: number
 }
 
 function mostFrequentValue(values: unknown[]): unknown | undefined {
@@ -707,6 +724,7 @@ function resolveMissingFillValue(
     .filter((value) => !isBlank(value))
 
   if (strategy === 'unknown') {
+    if (column.type !== 'text' && column.type !== 'unknown') return null
     const existing = new Set(values.map((value) => String(value).trim().toLowerCase()))
     let label = 'Tidak diketahui'
     if (existing.has(label.toLowerCase())) label = 'Tidak diketahui (kosong)'
@@ -719,8 +737,16 @@ function resolveMissingFillValue(
   }
 
   if (strategy === 'mode') {
-    const value = mostFrequentValue(values)
-    if (value === undefined) return null
+    if (column.type === 'date' || column.type === 'unknown') return null
+    const candidate = mostFrequentValue(values)
+    if (candidate === undefined) return null
+    const value = column.type === 'number'
+      ? toNumber(candidate)
+      : column.type === 'boolean'
+        ? toBoolean(candidate)
+        : String(candidate)
+    if (value === null || value === undefined) return null
+    if (typeof value === 'number' && !Number.isFinite(value)) return null
     return {
       value,
       label: String(value),
@@ -737,11 +763,13 @@ function resolveMissingFillValue(
       }
     }
     if (strategy === 'custom') {
-      const value = toNumber(customValue)
-      if (value === null) return null
+      const normalizedInput = customValue.trim()
+      if (!normalizedInput) return null
+      const value = Number(normalizedInput)
+      if (!Number.isFinite(value)) return null
       return {
         value,
-        label: value.toLocaleString('id-ID'),
+        label: value.toLocaleString('id-ID', { maximumFractionDigits: 20 }),
         caution: 'Nilai tetap harus didukung aturan bisnis; angka pengganti akan memengaruhi agregasi.',
       }
     }
@@ -752,9 +780,9 @@ function resolveMissingFillValue(
     const value = strategy === 'median'
       ? median(numeric)
       : strategy === 'mean'
-        ? numeric.reduce((total, item) => total + item, 0) / numeric.length
+        ? safeMean(numeric)
         : null
-    if (value === null) return null
+    if (value === null || !Number.isFinite(value)) return null
     return {
       value,
       label: value.toLocaleString('id-ID'),
@@ -807,12 +835,13 @@ export function createMissingFillApplication(
   columnId: string,
   strategy: MissingFillStrategy,
   customValue = '',
+  knownProblem?: PrepProblem | null,
 ): PrepApplication | null {
   const column = dataset.columns.find((item) => item.id === columnId)
   if (!column || column.nullCount === 0) return null
-  const problem = detectProblems(dataset).find((item) =>
-    item.code === 'nulls' && item.columnId === columnId,
-  )
+  const problem = knownProblem === undefined
+    ? detectProblems(dataset).find((item) => item.code === 'nulls' && item.columnId === columnId)
+    : knownProblem
   if (!problem) return null
 
   const resolved = resolveMissingFillValue(dataset, column, strategy, customValue)
@@ -879,6 +908,7 @@ export function createDuplicateResolution(
   const duplicateGroups = [...groups.entries()].filter(([, indexes]) => indexes.length > 1)
   const duplicateCount = duplicateGroups.reduce((total, [, indexes]) => total + indexes.length - 1, 0)
   if (duplicateCount === 0) return null
+  const markedCount = duplicateGroups.reduce((total, [, indexes]) => total + indexes.length, 0)
 
   const allColumnsSelected = selectedColumns.length === dataset.columns.length
   const problem: PrepProblem = {
@@ -886,7 +916,7 @@ export function createDuplicateResolution(
     code: allColumnsSelected ? 'duplicate-rows' : 'duplicate-identifiers',
     title: allColumnsSelected ? 'Baris identik berdasarkan seluruh kolom' : 'Kunci duplikat berdasarkan kolom pilihan',
     description: `${duplicateCount} record tambahan ditemukan pada ${duplicateGroups.length} kelompok berdasarkan ${selectedColumns.map((column) => column.displayName).join(', ')}. Baris dengan nilai kunci kosong dikecualikan.`,
-    affectedCount: duplicateCount,
+    affectedCount: mode === 'mark' ? markedCount : duplicateCount,
     priority: PRIORITY[allColumnsSelected ? 'duplicate-rows' : 'duplicate-identifiers'],
     fixes: [],
   }
@@ -952,20 +982,31 @@ export function createDuplicateResolution(
     preview,
     newColumn: mode === 'mark' ? flagColumn : undefined,
     transform: (rows) => {
+      // Rebuild groups from the rows that actually reach this transform. Earlier
+      // batch rules (for example, dropping incomplete rows) may change indexes.
+      const currentGroups = new Map<string, number[]>()
+      rows.forEach((row, index) => {
+        if (selectedColumns.some((column) => isBlank(row[column.id]))) return
+        const key = duplicateKey(row, selectedColumns)
+        const indexes = currentGroups.get(key) ?? []
+        indexes.push(index)
+        currentGroups.set(key, indexes)
+      })
+      const groups = [...currentGroups.values()].filter((indexes) => indexes.length > 1)
       if (mode === 'mark') {
-        const duplicateIndexes = new Set(duplicateGroups.flatMap(([, indexes]) => indexes))
+        const duplicateIndexes = new Set(groups.flat())
         return rows.map((row, index) => ({ ...row, [duplicateFlagId]: duplicateIndexes.has(index) }))
       }
-      const retained = new Set<number>()
-      for (const [, indexes] of duplicateGroups) {
-        retained.add(mode === 'keep-first' ? indexes[0] : indexes[indexes.length - 1])
+      const duplicated = new Set<number>()
+      for (const indexes of groups) {
+        const keepIndex = mode === 'keep-first' ? indexes[0] : indexes[indexes.length - 1]
+        for (const index of indexes) {
+          if (index !== keepIndex) duplicated.add(index)
+        }
       }
-      const duplicated = new Set(duplicateGroups.flatMap(([, indexes]) =>
-        indexes.filter((index) => !retained.has(index)),
-      ))
       return rows.filter((_, index) => !duplicated.has(index))
     },
   }
   problem.fixes = [fix]
-  return { problem, fix, duplicateCount, duplicateGroups: duplicateGroups.length, conflictingGroups }
+  return { problem, fix, duplicateCount, duplicateGroups: duplicateGroups.length, conflictingGroups, markedCount }
 }
