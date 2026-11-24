@@ -95,8 +95,8 @@ export function DashboardWorkspaceSidebar({
   const [renaming, setRenaming] = useState(false)
   const [nameDraft, setNameDraft] = useState(dashboardName)
   const [activeSidebarTab, setActiveSidebarTab] = useState<'tampilan' | 'filter'>('tampilan')
+  const [customLayouts, setCustomLayouts] = useState(() => getSavedCustomLayouts())
 
-  const customLayouts = getSavedCustomLayouts()
   const presetOptions = [
     ...BENTO_PRESET_OPTIONS,
     ...customLayouts.map((layout) => ({
@@ -279,7 +279,10 @@ export function DashboardWorkspaceSidebar({
                         className="w-full h-7 text-[10px] mt-1 border border-dashed border-muted-foreground/30 hover:border-brand/50"
                         onClick={() => {
                           const name = prompt("Nama layout preset:")
-                          if (name) onSaveCustomLayout?.(name)
+                          if (name) {
+                            onSaveCustomLayout?.(name)
+                            setCustomLayouts(getSavedCustomLayouts())
+                          }
                         }}
                       >
                         <Save className="size-3" /> Simpan sebagai Preset Baru

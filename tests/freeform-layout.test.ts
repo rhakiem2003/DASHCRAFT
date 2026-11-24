@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DashboardWidget, FreeformPos } from '@/domain/dashboard.types'
-import { ensureFreeformPositions, findFreeformAlignment, getFreeformCanvasHeight, snapFreeformToGrid, stackFreeformWidgetsForMobile, canFitFreeformDashboard } from '@/services/freeform-layout.service'
+import { ensureFreeformPositions, findFreeformAlignment, getFreeformCanvasHeight, snapFreeformToGrid, stackFreeformWidgetsForMobile, canFitFreeformDashboard, applyFreeformPreset } from '@/services/freeform-layout.service'
 
 function kpi(id: string, freeformPos?: FreeformPos): DashboardWidget {
   return {
@@ -52,6 +52,59 @@ describe('freeform-layout.service', () => {
     const result = ensureFreeformPositions([first, second])
     expect(result[0].freeformPos).toEqual(first.freeformPos)
     expect(result[1].freeformPos).toEqual(second.freeformPos)
+  })
+
+  it('recalculates Freeform coordinates when each built-in preset is applied', () => {
+    const original = [
+      kpi('kpi-1', { x: 20, y: 800, w: 360, h: 140 }),
+      kpi('kpi-2', { x: 400, y: 800, w: 460, h: 140 }),
+      kpi('kpi-3', { x: 880, y: 800, w: 300, h: 140 }),
+      chart('chart-1', { x: 20, y: 1100, w: 360, h: 280 }),
+      chart('chart-2', { x: 400, y: 1100, w: 460, h: 280 }),
+      chart('chart-3', { x: 880, y: 1100, w: 300, h: 280 }),
+      { id: 'note', title: 'Catatan', kind: 'textbox' as const, content: 'Catatan uji', visible: true, order: 6, freeformPos: { x: 880, y: 1500, w: 300, h: 180 } },
+    ]
+    const presets = ['default', 'besar-kiri', 'besar-kanan', 'besar-atas', 'kpi-fokus'] as const
+    const layouts = presets.map((preset) => applyFreeformPreset(original, preset))
+    const signatures = layouts.map((layout) =>
+      layout.map((widget) => {
+        const pos = widget.freeformPos!
+        return [pos.x, pos.y, pos.w, pos.h].join(',')
+      }).join('|'),
+    )
+
+    expect(new Set(signatures).size).toBe(presets.length)
+    for (const layout of layouts) {
+      expect(layout.every((widget) => widget.freeformPos?.w && widget.freeformPos?.h)).toBe(true)
+      expect(layout.find((widget) => widget.id === 'note')?.freeformPos).not.toEqual(original[6].freeformPos)
+
+      const positions = layout.map((widget) => widget.freeformPos!)
+      for (let left = 0; left < positions.length; left += 1) {
+        for (let right = left + 1; right < positions.length; right += 1) {
+          const a = positions[left]!
+          const b = positions[right]!
+          const overlaps = a.x < b.x + b.w && a.x + a.w > b.x
+            && a.y < b.y + b.h && a.y + a.h > b.y
+          expect(overlaps, `${layout[left]!.id} overlaps ${layout[right]!.id}`).toBe(false)
+        }
+      }
+    }
+
+    const largeLeft = applyFreeformPreset(original, 'besar-kiri')
+    const leftHero = largeLeft.find((widget) => widget.id === 'chart-1')!.freeformPos!
+    const leftCompanion = largeLeft.find((widget) => widget.id === 'chart-2')!.freeformPos!
+    expect(leftHero.x).toBeLessThan(leftCompanion.x)
+    expect(leftHero.w).toBeGreaterThan(leftCompanion.w)
+
+    const largeRight = applyFreeformPreset(original, 'besar-kanan')
+    const rightHero = largeRight.find((widget) => widget.id === 'chart-1')!.freeformPos!
+    const rightCompanion = largeRight.find((widget) => widget.id === 'chart-2')!.freeformPos!
+    expect(rightHero.x).toBeGreaterThan(rightCompanion.x)
+    expect(rightHero.w).toBeGreaterThan(rightCompanion.w)
+
+    const largeTop = applyFreeformPreset(original, 'besar-atas')
+    expect(largeTop.find((widget) => widget.id === 'chart-1')!.freeformPos!.y).toBe(20)
+    expect(largeTop.find((widget) => widget.id === 'kpi-1')!.freeformPos!.y).toBeGreaterThan(20)
   })
 
   it('gives new heatmap and table charts a wide shared row without moving saved widgets', () => {

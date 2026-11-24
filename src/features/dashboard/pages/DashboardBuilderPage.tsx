@@ -21,9 +21,9 @@ import { useDashboardExport } from '../hooks/useDashboardExport'
 import { useDashboardWorkspace } from '../hooks/useDashboardWorkspace'
 import { useDashboardStore } from '@/state/dashboard-store'
 import { useMediaQuery } from '@/lib/use-media-query'
-import { applyBentoPreset } from '@/services/bento.service'
+import { applyBentoPreset, BENTO_PRESET_OPTIONS } from '@/services/bento.service'
 import { saveCustomLayout, getSavedCustomLayouts, applySavedLayout } from '@/services/saved-layouts.service'
-import { deriveFreeformFromBento, ensureFreeformPositions, canFitFreeformDashboard } from '@/services/freeform-layout.service'
+import { deriveFreeformFromBento, ensureFreeformPositions, canFitFreeformDashboard, applyFreeformPreset } from '@/services/freeform-layout.service'
 import { deleteStoredDashboard, saveWorkspace } from '@/db/persistence.service'
 import { isAutoChartReason } from '@/services/recommendation.service'
 import type { BentoPresetId, BentoSpan, DashboardWidget } from '@/domain/dashboard.types'
@@ -258,17 +258,28 @@ export function DashboardBuilderPage() {
 
   function handleBentoPresetChange(preset: BentoPresetId) {
     if (preset.startsWith('custom-')) {
-      const layouts = getSavedCustomLayouts()
-      const layout = layouts.find(l => l.id === preset)
-      if (layout) {
-        workspace.setLayout({ mode: 'freeform', preset })
-        workspace.setWidgets(applySavedLayout(workspace.orderedWidgets, layout))
-        toast.success(`Layout "${layout.name}" diterapkan.`)
+      const layout = getSavedCustomLayouts().find((item) => item.id === preset)
+      if (!layout) {
+        toast.error('Preset layout tidak ditemukan')
+        return
       }
+
+      const savedWidgetIds = new Set(layout.widgetPlacements.map((item) => item.widgetId))
+      const restored = applySavedLayout(workspace.orderedWidgets, layout).map((widget) =>
+        savedWidgetIds.has(widget.id) ? widget : { ...widget, freeformPos: undefined },
+      )
+      workspace.setLayout({ mode: 'freeform', preset })
+      workspace.setWidgets(ensureFreeformPositions(restored))
+      toast.success(`Layout "${layout.name}" diterapkan.`)
       return
     }
-    workspace.setLayout({ mode: 'bento', preset })
-    workspace.setWidgets(applyBentoPreset(workspace.orderedWidgets, preset))
+
+    // The Dashboard is rendered by FreeformCanvas, so preset changes must
+    // recalculate pixel coordinates (freeformPos), not only Bento spans.
+    workspace.setLayout({ mode: 'freeform', preset })
+    workspace.setWidgets(applyFreeformPreset(workspace.orderedWidgets, preset))
+    const label = BENTO_PRESET_OPTIONS.find((option) => option.id === preset)?.label ?? preset
+    toast.success(`Preset "${label}" diterapkan.`)
   }
 
   function handleBentoSpanChange(widget: DashboardWidget, span: BentoSpan) {

@@ -166,10 +166,13 @@ export function applyBentoPreset(widgets: DashboardWidget[], preset: BentoPreset
   let kpiIndex = 0
   let chartIndex = 0
   return widgets.map((widget) => {
-    const span = widget.kind === 'kpi'
-      ? presetSpanFor('kpi', kpiIndex++, preset)
-      : presetSpanFor('chart', chartIndex++, preset)
-    return { ...widget, span }
+    if (widget.kind === 'kpi') {
+      return { ...widget, span: presetSpanFor('kpi', kpiIndex++, preset) }
+    }
+    if (widget.kind === 'chart') {
+      return { ...widget, span: presetSpanFor('chart', chartIndex++, preset) }
+    }
+    return widget
   })
 }
 

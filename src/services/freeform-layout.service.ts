@@ -1,5 +1,5 @@
 import type { BentoPresetId, DashboardWidget, FreeformPos } from '@/domain/dashboard.types'
-import { BENTO_COLUMNS, composeBentoLayout } from './bento.service'
+import { BENTO_COLUMNS, applyBentoPreset, composeBentoLayout } from './bento.service'
 
 export const FREEFORM_CANVAS_WIDTH = 1200
 export const FREEFORM_GRID_SIZE = 20
@@ -31,18 +31,21 @@ export function deriveFreeformFromBento(widgets: DashboardWidget[], preset: Bent
     const rowIdx = placement.rowStart
     // KPI rows (h=1) take ~130px, Chart rows (h=3) take ~360px
     const targetHeight = placement.h === 1 ? 130 : placement.h * 110 + (placement.h - 1) * gapY
-    const heightPerUnit = targetHeight / placement.h
+    // rowYPositions adds one gap after every Bento row slot. Remove the
+    // internal gaps from each slot's share so a multi-slot chart row receives
+    // exactly its requested height plus one inter-row gap.
+    const heightPerUnit = (targetHeight + gapY) / placement.h - gapY
     for (let r = rowIdx; r < rowIdx + placement.h; r++) {
       rowHeights[r] = Math.max(rowHeights[r] ?? 0, heightPerUnit)
     }
   }
 
-  // Compute row Y offsets
-  const rowYPositions: number[] = [marginY]
+  // Index each Y position by its 1-based Bento row.
+  const rowYPositions: number[] = []
+  rowYPositions[1] = marginY
   for (let r = 1; r <= maxRow; r++) {
-    const prevY = rowYPositions[r - 1] ?? marginY
-    const prevH = rowHeights[r] ?? 120
-    rowYPositions[r + 1] = prevY + prevH + gapY
+    const rowY = rowYPositions[r] ?? marginY
+    rowYPositions[r + 1] = rowY + (rowHeights[r] ?? 120) + gapY
   }
 
   return widgets.map((widget) => {
@@ -57,6 +60,17 @@ export function deriveFreeformFromBento(widgets: DashboardWidget[], preset: Bent
     const freeformPos: FreeformPos = { x, y, w, h }
     return { ...widget, freeformPos }
   })
+}
+
+/**
+ * Apply a built-in layout preset to the actual Freeform coordinates consumed by
+ * the current Dashboard renderer. A preset is an explicit reset of positions;
+ * retaining the previous freeformPos would make span changes invisible.
+ */
+export function applyFreeformPreset(widgets: DashboardWidget[], preset: BentoPresetId): DashboardWidget[] {
+  const resetPositions = widgets.map((widget) => ({ ...widget, freeformPos: undefined }))
+  const presetWidgets = applyBentoPreset(resetPositions, preset)
+  return ensureFreeformPositions(deriveFreeformFromBento(presetWidgets, preset))
 }
 
 /**
