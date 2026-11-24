@@ -1,5 +1,6 @@
 import type { Dataset } from '@/domain/dataset.types'
 import type { Dashboard } from '@/domain/dashboard.types'
+import type { InsightPeriodAnalysis } from './period-analysis.service'
 import { buildAiSafeDatasetSummary } from './insight.service'
 import DASHCRAFT_CONTEXT from './dashcraft-agent-context.json'
 import {
@@ -28,6 +29,7 @@ export async function requestAiDashboardAdvice(
   dashboard: Dashboard,
   apiKey: string,
   externalSignal?: AbortSignal,
+  periodAnalysis?: InsightPeriodAnalysis,
 ): Promise<string> {
   const controller = new AbortController()
   let timedOut = false
@@ -62,6 +64,50 @@ export async function requestAiDashboardAdvice(
               : { kind: widget.kind, title: widget.title, label: widget.label },
       ),
     }
+    const periodSummary = periodAnalysis ? (() => {
+      const buckets = periodAnalysis.buckets
+      const selected = buckets.length <= 400
+        ? buckets
+        : Array.from(new Map([
+            ...buckets.slice(0, 6),
+            ...buckets.slice(-6),
+            ...(periodAnalysis.highest ? [periodAnalysis.highest] : []),
+            ...(periodAnalysis.lowest ? [periodAnalysis.lowest] : []),
+            ...(periodAnalysis.largestIncrease ? [periodAnalysis.largestIncrease] : []),
+            ...(periodAnalysis.largestDecrease ? [periodAnalysis.largestDecrease] : []),
+          ].map((bucket) => [bucket.key, bucket])).values()).sort((a, b) => a.key.localeCompare(b.key))
+      return {
+        grain: periodAnalysis.mode === 'month' ? 'per bulan' : 'per tanggal',
+        range: periodAnalysis.rangeLabel,
+        dateField: periodAnalysis.dateLabel,
+        metric: periodAnalysis.metricLabel,
+        aggregation: periodAnalysis.metricMode === 'average' ? 'rata-rata' : 'total',
+        trend: periodAnalysis.trendLabel,
+        netChange: periodAnalysis.netChange,
+        netChangePct: periodAnalysis.netChangePct,
+        highest: periodAnalysis.highest && { period: periodAnalysis.highest.label, value: periodAnalysis.highest.value },
+        lowest: periodAnalysis.lowest && { period: periodAnalysis.lowest.label, value: periodAnalysis.lowest.value },
+        largestIncrease: periodAnalysis.largestIncrease && { period: periodAnalysis.largestIncrease.label, delta: periodAnalysis.largestIncrease.delta },
+        largestDecrease: periodAnalysis.largestDecrease && { period: periodAnalysis.largestDecrease.label, delta: periodAnalysis.largestDecrease.delta },
+        increaseCount: periodAnalysis.increaseCount,
+        decreaseCount: periodAnalysis.decreaseCount,
+        missingPeriodCount: periodAnalysis.missingBucketCount,
+        validValueCoveragePct: periodAnalysis.coveragePct,
+        periodsEvaluated: buckets.length,
+        periodRowsIncluded: selected.map((bucket) => ({
+          period: bucket.label,
+          value: bucket.value,
+          rows: bucket.rows,
+          validRows: bucket.validRows,
+          coveragePct: bucket.coveragePct,
+          changeFromPrevious: bucket.delta,
+          changePct: bucket.changePct,
+        })),
+        periodRowsNote: selected.length === buckets.length
+          ? 'Semua periode disertakan.'
+          : `Semua ${buckets.length} periode dihitung secara lokal; hanya ${selected.length} periode representatif disertakan ke AI untuk membatasi ukuran prompt.`,
+      }
+    })() : null
     const body = JSON.stringify({
       systemInstruction: {
         parts: [{
@@ -75,9 +121,12 @@ export async function requestAiDashboardAdvice(
             'Review this dataset profile and current dashboard state.',
             'Return Indonesian text with up to 3 actionable insights, then up to 3 dashboard suggestions.',
             'Each insight must cite supplied numbers/fields. Prefer suggestions that fill gaps in the current dashboard.',
-            'Do not claim causation. Keep the advice concise.',
+            'Analyse the supplied month/day series: identify meaningful movements, consecutive changes, missing periods, unusual peaks/drops, and whether growth is broad or concentrated when segment data supports it.',
+            'Separate measured facts from hypotheses. Do not claim causation. Mention coverage or missing-period limitations before making recommendations.',
+            'Do not treat a missing period as a zero-value period. Keep the advice concise and specific to the selected date range.',
             '\n\nCurrent dashboard:\n' + JSON.stringify(dashboardSummary),
             '\n\nDataset summary:\n' + JSON.stringify(datasetSummary),
+            '\n\nSelected period analysis (aggregated only; no raw transaction rows):\n' + JSON.stringify(periodSummary),
           ].join('\n'),
         }],
       }],

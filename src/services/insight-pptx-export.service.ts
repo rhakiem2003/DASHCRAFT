@@ -2,6 +2,7 @@ import type pptxgen from 'pptxgenjs'
 import type { ChartWidgetConfig, KpiWidgetConfig } from '@/domain/dashboard.types'
 import type { DatasetColumn, DatasetRow } from '@/domain/dataset.types'
 import type { InsightDeckData, InsightSlide } from './insight-deck.service'
+import type { InsightPeriodAnalysis } from './period-analysis.service'
 import type { DashboardThemeColors } from './dashboard-theme.service'
 import { aggregateHistogram, aggregateMatrix, aggregateSeries, computeKpiMetric } from './aggregation.service'
 import { formatNumber } from '@/lib/formatters'
@@ -233,10 +234,10 @@ function buildChartSeries(chart: ChartWidgetConfig, columns: DatasetColumn[], ro
   return { labels: data.points.map((point) => point.label), series, category, table: chart.chartType === 'table' || chart.chartType === 'heatmap' }
 }
 
-function addEditableTable(slide: pptxgen.Slide, labels: string[], series: Array<{name: string; values: number[]}>, theme: DashboardThemeColors, x: number, y: number, w: number, h: number) {
+function addEditableTable(slide: pptxgen.Slide, labels: string[], series: Array<{name: string; values: Array<number | null>}>, theme: DashboardThemeColors, x: number, y: number, w: number, h: number) {
   const maxRows = Math.min(labels.length, 9)
   const headers = ['Kategori', ...series.map((item) => item.name)]
-  const rowData = labels.slice(0, maxRows).map((label, index) => [label, ...series.map((item) => formatNumber(item.values[index] ?? 0))])
+  const rowData = labels.slice(0, maxRows).map((label, index) => [label, ...series.map((item) => item.values[index] === null || item.values[index] === undefined ? '—' : formatNumber(item.values[index]!))])
   const rows = [headers, ...rowData]
   const colW = w / Math.max(1, headers.length)
   const rowH = h / Math.max(1, rows.length)
@@ -255,6 +256,66 @@ function addEditableTable(slide: pptxgen.Slide, labels: string[], series: Array<
       valign: 'middle', fit: 'shrink',
     })
   }))
+}
+
+function addPeriodAnalysisPage(
+  slide: pptxgen.Slide,
+  analysis: InsightPeriodAnalysis,
+  deck: InsightDeckData,
+  theme: DashboardThemeColors,
+  page: number,
+  chunkIndex: number,
+  chunkCount: number,
+) {
+  const periodLabel = analysis.mode === 'month' ? 'Bulanan' : 'Harian'
+  addBase(slide, deck, theme, page, `Analisis per ${periodLabel} · ${analysis.rangeLabel}`, 'PERBANDINGAN PERIODE')
+  const format = (value: number | null) => value === null ? '—' : formatNumber(value)
+  const cards = [
+    { label: 'TREN', value: analysis.trendLabel },
+    { label: 'PERUBAHAN BERSIH', value: analysis.netChange === null ? '—' : format(analysis.netChange) + (analysis.netChangePct === null ? '' : ` (${format(analysis.netChangePct)}%)`) },
+    { label: 'PERIODE TERTINGGI', value: analysis.highest ? analysis.highest.label + ' · ' + format(analysis.highest.value) : '—' },
+    { label: 'PERIODE TERENDAH', value: analysis.lowest ? analysis.lowest.label + ' · ' + format(analysis.lowest.value) : '—' },
+  ]
+  const gap = 0.16
+  const cardW = (12.16 - gap * 3) / 4
+  cards.forEach((item, index) => {
+    const x = M + index * (cardW + gap)
+    addCard(slide, theme, x, 1.38, cardW, 0.9)
+    slide.addText(item.label, {
+      x: x + 0.14, y: 1.54, w: cardW - 0.28, h: 0.14,
+      fontFace: FONT_BODY, fontSize: 7, bold: true, color: hex(theme.accent), margin: 0,
+    })
+    slide.addText(item.value, {
+      x: x + 0.14, y: 1.82, w: cardW - 0.28, h: 0.28,
+      fontFace: FONT_HEAD, fontSize: index === 0 ? 11 : 12,
+      bold: true, color: hex(theme.text), margin: 0, fit: 'shrink',
+    })
+  })
+
+  const buckets = analysis.buckets.slice(chunkIndex * 9, chunkIndex * 9 + 9)
+  addEditableTable(
+    slide,
+    buckets.map((bucket) => bucket.label),
+    [
+      { name: analysis.metricLabel, values: buckets.map((bucket) => bucket.value) },
+      { name: 'Baris', values: buckets.map((bucket) => bucket.rows) },
+      { name: 'Coverage %', values: buckets.map((bucket) => bucket.rows > 0 ? bucket.coveragePct : null) },
+      { name: 'Perubahan %', values: buckets.map((bucket) => bucket.changePct) },
+    ],
+    theme,
+    M,
+    2.58,
+    12.16,
+    3.7,
+  )
+  slide.addText(
+    `Rentang persis: ${analysis.selectedRangeLabel}. Rincian halaman ${chunkIndex + 1}/${chunkCount}. ${analysis.validRows} nilai metrik valid dari ${analysis.datedRows} baris bertanggal. ${analysis.missingBucketCount} periode tanpa baris.` +
+      (analysis.partialStartPeriod || analysis.partialEndPeriod ? ` Bulan pertama/terakhir yang dipilih adalah periode parsial, bukan total sebulan penuh.` : ''),
+    {
+      x: M, y: 6.52, w: 12.16, h: 0.35,
+      fontFace: FONT_BODY, fontSize: 9, color: hex(theme.text), margin: 0, fit: 'shrink',
+    },
+  )
 }
 
 function addNativeChart(slide: pptxgen.Slide, chart: ChartWidgetConfig, deck: InsightDeckData, theme: DashboardThemeColors, x: number, y: number, w: number, h: number) {
@@ -429,13 +490,22 @@ export async function exportInsightDeckToPptx(
     deck.dashboard,
     { ...deck.dataset, rows: deck.rows, rowCount: deck.rows.length },
     deck.rows,
+    deck.periodMode ?? 'auto',
+    deck.filterState,
   )
   const findings = slides.filter((item) => item.kind === 'finding')
+  const periodSlides = slides.filter((item): item is Extract<InsightSlide, { kind: 'period' }> => item.kind === 'period')
   const charts = slides.filter((item): item is Extract<InsightSlide, { kind: 'visual' }> => item.kind === 'visual')
   let page = 1
   addCover(presentation.addSlide(), deck, theme, findings.length)
   page += 1
   addSummarySlide(presentation.addSlide(), deck, theme, page++)
+  periodSlides.forEach((periodSlide) => {
+    const chunkCount = Math.max(1, Math.ceil(periodSlide.analysis.buckets.length / 9))
+    for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex += 1) {
+      addPeriodAnalysisPage(presentation.addSlide(), periodSlide.analysis, deck, theme, page++, chunkIndex, chunkCount)
+    }
+  })
   findings.forEach((insight) => {
     const slide = presentation.addSlide()
     addInsightSlide(slide, insight, deck, theme, page++)

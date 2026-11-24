@@ -22,6 +22,7 @@ import {
   Sparkles,
   TriangleAlert,
   Wallet,
+  CalendarDays,
 } from 'lucide-react'
 import type { DatasetRow } from '@/domain/dataset.types'
 import type { ComparisonType, KpiWidgetConfig } from '@/domain/dashboard.types'
@@ -184,6 +185,98 @@ function FindingSlide({ slide, deck }: { slide: Extract<InsightSlide, { kind: 'f
   )
 }
 
+function PeriodAnalysisSlide({ slide }: { slide: Extract<InsightSlide, { kind: 'period' }> }) {
+  const analysis = slide.analysis
+  const aggregationLabel = analysis.metricMode === 'average' ? 'Rata-rata' : 'Total'
+  const metricLabel = aggregationLabel + ' ' + analysis.metricLabel
+  const formatChange = (value: number | null, pct: number | null) => {
+    if (value === null) return '—'
+    const sign = value > 0 ? '+' : value < 0 ? '−' : ''
+    return sign + formatNumber(Math.abs(value)) + (pct === null ? '' : ' (' + (pct > 0 ? '+' : pct < 0 ? '−' : '') + formatNumber(Math.abs(pct)) + '%)')
+  }
+  const formatValue = (value: number | null) => value === null ? '—' : formatNumber(value)
+  const netChangeText = analysis.netChange === null
+    ? 'Belum ada dua periode terukur untuk dibandingkan.'
+    : formatChange(analysis.netChange, analysis.netChangePct) + ' dari periode awal ke akhir.'
+
+  return (
+    <>
+      <p className="insight-slide-eyebrow"><CalendarDays className="size-3.5" />Analisis tiap periode · {analysis.mode === 'month' ? 'Bulanan' : 'Harian'}</p>
+      <h2 className="text-xl font-semibold tracking-tight text-primary sm:text-2xl">{analysis.rangeLabel}</h2>
+      <p className="text-xs text-muted-foreground">{metricLabel} berdasarkan kolom {analysis.dateLabel}. Nilai dihitung ulang dari baris yang sedang masuk cakupan filter. Rentang persis: {analysis.selectedRangeLabel}.</p>
+
+      <div className="insight-closing-stats">
+        <article className="insight-summary-card"><CalendarDays className="size-4 text-brand" /><p>Periode diperiksa</p><strong>{analysis.buckets.length.toLocaleString('id-ID')}</strong><span>{analysis.missingBucketCount} periode tanpa baris</span></article>
+        <article className="insight-summary-card"><BarChart3 className="size-4 text-brand" /><p>Tren antarperiode</p><strong className="text-base sm:text-lg">{analysis.trendLabel}</strong><span>{analysis.increaseCount} naik · {analysis.decreaseCount} turun · {analysis.stableCount} stabil</span></article>
+        <article className="insight-summary-card"><BarChart3 className="size-4 text-brand" /><p>Perubahan bersih</p><strong>{analysis.netChange === null ? '—' : formatChange(analysis.netChange, analysis.netChangePct)}</strong><span>{netChangeText}</span></article>
+        <article className="insight-summary-card"><Database className="size-4 text-brand" /><p>Coverage metrik</p><strong>{formatNumber(analysis.coveragePct)}%</strong><span>{analysis.validRows.toLocaleString('id-ID')} nilai valid dari {analysis.datedRows.toLocaleString('id-ID')} baris bertanggal</span></article>
+      </div>
+
+      <div className="insight-evidence">
+        <div className="grid gap-2 sm:grid-cols-2">
+          <div className="rounded-lg border bg-background p-3">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Periode tertinggi</span>
+            <p className="mt-1 text-sm font-semibold text-primary">{analysis.highest?.label ?? 'Belum tersedia'}</p>
+            <p className="text-xs text-muted-foreground">{formatValue(analysis.highest?.value ?? null)}</p>
+          </div>
+          <div className="rounded-lg border bg-background p-3">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Periode terendah</span>
+            <p className="mt-1 text-sm font-semibold text-primary">{analysis.lowest?.label ?? 'Belum tersedia'}</p>
+            <p className="text-xs text-muted-foreground">{formatValue(analysis.lowest?.value ?? null)}</p>
+          </div>
+          <div className="rounded-lg border bg-background p-3">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Kenaikan terbesar vs periode sebelumnya</span>
+            <p className="mt-1 text-sm font-semibold text-primary">{analysis.largestIncrease?.label ?? 'Belum tersedia'}</p>
+            <p className="text-xs text-muted-foreground">{formatChange(analysis.largestIncrease?.delta ?? null, analysis.largestIncrease?.changePct ?? null)}</p>
+          </div>
+          <div className="rounded-lg border bg-background p-3">
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Penurunan terbesar vs periode sebelumnya</span>
+            <p className="mt-1 text-sm font-semibold text-primary">{analysis.largestDecrease?.label ?? 'Belum tersedia'}</p>
+            <p className="text-xs text-muted-foreground">{formatChange(analysis.largestDecrease?.delta ?? null, analysis.largestDecrease?.changePct ?? null)}</p>
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-primary">Rincian seluruh periode</h3>
+            <p className="text-[10px] text-muted-foreground">Perubahan dibandingkan dengan periode kalender tepat sebelumnya.</p>
+          </div>
+          <span className="rounded-full border bg-background px-2.5 py-1 text-[10px] text-muted-foreground">{analysis.buckets.length.toLocaleString('id-ID')} baris periode</span>
+        </div>
+        <div className="mt-2 max-h-[430px] overflow-auto rounded-lg border bg-background">
+          <table className="w-full min-w-[650px] border-collapse text-left text-xs">
+            <thead className="sticky top-0 z-10 bg-secondary text-[10px] uppercase tracking-wide text-muted-foreground">
+              <tr>
+                <th className="px-3 py-2 font-semibold">Periode</th>
+                <th className="px-3 py-2 text-right font-semibold">{metricLabel}</th>
+                <th className="px-3 py-2 text-right font-semibold">Baris</th>
+                <th className="px-3 py-2 text-right font-semibold">Coverage</th>
+                <th className="px-3 py-2 text-right font-semibold">Perubahan</th>
+              </tr>
+            </thead>
+            <tbody>
+              {analysis.buckets.map((bucket) => (
+                <tr key={bucket.key} className="border-t border-border/70 hover:bg-secondary/40">
+                  <td className="whitespace-nowrap px-3 py-2 font-medium text-primary">{bucket.label}</td>
+                  <td className="px-3 py-2 text-right font-semibold tabular-nums">{formatValue(bucket.value)}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{bucket.rows.toLocaleString('id-ID')}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{bucket.rows > 0 ? formatNumber(bucket.coveragePct) + '%' : '—'}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">{formatChange(bucket.delta, bucket.changePct)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">
+          {analysis.missingBucketCount > 0 ? `${analysis.missingBucketCount} periode tidak memiliki baris sama sekali. Nilai “—” berarti tidak ada nilai metrik valid, bukan nol.` : 'Setiap periode dalam rentang memiliki baris bertanggal.'}
+          {analysis.partialStartPeriod || analysis.partialEndPeriod ? ` Perhatian: ${analysis.partialStartPeriod && analysis.partialEndPeriod ? 'bulan pertama dan terakhir' : analysis.partialStartPeriod ? 'bulan pertama' : 'bulan terakhir'} adalah periode parsial sesuai tanggal rentang yang dipilih; angkanya bukan total sebulan penuh.` : ''}
+          {analysis.truncated ? ' Tampilan harian dibatasi pada 1.500 periode; pilih Bulan untuk rentang yang lebih panjang.' : ''}
+        </p>
+      </div>
+    </>
+  )
+}
+
 function VisualSlide({ slide, deck }: { slide: Extract<InsightSlide, { kind: 'visual' }>; deck: InsightDeckData }) {
   const { dataset, rows, filterState, onFilterSelect } = deck
   const chart = slide.chart
@@ -224,6 +317,7 @@ function AdviceSlide({ deck }: { deck: InsightDeckData }) {
         rows={deck.rows}
         filterState={deck.filterState}
         onFilterSelect={deck.onFilterSelect}
+        periodAnalysis={deck.periodAnalysis}
       />
     </>
   )
@@ -273,6 +367,8 @@ export function InsightSlideContent({ slide, deck }: { slide: InsightSlide; deck
       return <CoverSlide deck={deck} />
     case 'finding':
       return <FindingSlide slide={slide} deck={deck} />
+    case 'period':
+      return <PeriodAnalysisSlide slide={slide} />
     case 'advice':
       return <AdviceSlide deck={deck} />
     case 'visual':

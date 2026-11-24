@@ -4,6 +4,7 @@ import { BrainCircuit, ChevronDown, Lightbulb, LoaderCircle, Pencil, Save, Spark
 import type { Dataset, DatasetColumn, DatasetRow } from '@/domain/dataset.types'
 import type { ChartWidgetConfig, Dashboard } from '@/domain/dashboard.types'
 import type { ActiveFilterState, ChartFilterSelection } from '@/domain/filter.types'
+import type { InsightPeriodAnalysis } from '@/services/period-analysis.service'
 import { Button } from '@/components/ui/button'
 import { ChartRenderer } from '@/features/dashboard/charts/ChartRenderer'
 import { InsightStructuredText } from './InsightStructuredText'
@@ -11,7 +12,7 @@ import { buildAutoInsights } from '@/services/insight.service'
 import { findInsightSourceChart, insightOverrideId } from '@/services/insight-deck.service'
 import { GEMINI_KEY_STORAGE, requestAiDashboardAdvice } from '@/services/ai-advisor.service'
 
-export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filterState, onFilterSelect, onSaveInsightEdit }: {
+export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filterState, onFilterSelect, onSaveInsightEdit, periodAnalysis }: {
   dataset: Dataset
   dashboard: Dashboard
   columns: DatasetColumn[]
@@ -19,6 +20,7 @@ export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filter
   filterState: ActiveFilterState
   onFilterSelect: (selection: ChartFilterSelection[]) => void
   onSaveInsightEdit?: (insightId: string, content: string) => Promise<boolean>
+  periodAnalysis?: InsightPeriodAnalysis | null
 }) {
   const [mode, setMode] = useState<'auto' | 'ai'>('auto')
   const [showAllAutoInsights, setShowAllAutoInsights] = useState(false)
@@ -60,7 +62,13 @@ export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filter
     // Let React paint the loading state before local aggregation starts.
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
     try {
-      setAiAdvice(await requestAiDashboardAdvice({ ...dataset, rows, rowCount: rows.length }, dashboard, apiKey))
+      setAiAdvice(await requestAiDashboardAdvice(
+        { ...dataset, rows, rowCount: rows.length },
+        dashboard,
+        apiKey,
+        undefined,
+        periodAnalysis ?? undefined,
+      ))
       setEditingAiAdvice(false)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'AI gagal membuat saran. Coba lagi nanti.')

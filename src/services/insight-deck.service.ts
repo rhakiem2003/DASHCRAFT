@@ -2,12 +2,15 @@ import { BarChart3, CheckCircle2, Presentation, Quote, Sparkles } from 'lucide-r
 import type { ChartType, Dataset, DatasetRow } from '@/domain/dataset.types'
 import type { ChartWidgetConfig, Dashboard, KpiWidgetConfig } from '@/domain/dashboard.types'
 import type { ActiveFilterState, ChartFilterSelection } from '@/domain/filter.types'
+import { CalendarDays } from 'lucide-react'
 import { getAggregationLabel } from './aggregation.service'
 import { buildAutoInsights } from './insight.service'
+import { buildPeriodAnalysis, type InsightPeriodAnalysis, type InsightPeriodMode } from './period-analysis.service'
 
 export type InsightSlide =
   | { kind: 'cover'; id: string; label: string }
   | { kind: 'finding'; id: string; label: string; number: number; text: string; chart: ChartWidgetConfig | null }
+  | { kind: 'period'; id: string; label: string; analysis: InsightPeriodAnalysis }
   | { kind: 'advice'; id: string; label: string }
   | { kind: 'visual'; id: string; label: string; chart: ChartWidgetConfig }
   | { kind: 'closing'; id: string; label: string }
@@ -25,11 +28,14 @@ export interface InsightDeckData {
   onStart: () => void
   onResetFilters: () => void
   onSaveInsightEdit?: (insightId: string, content: string) => Promise<boolean>
+  periodMode?: InsightPeriodMode
+  periodAnalysis?: InsightPeriodAnalysis | null
 }
 
 export const INSIGHT_SLIDE_ICONS = {
   cover: Presentation,
   finding: Quote,
+  period: CalendarDays,
   advice: Sparkles,
   visual: BarChart3,
   closing: CheckCircle2,
@@ -47,6 +53,7 @@ export function insightOverrideId(generatedText: string): string {
 export const INSIGHT_SLIDE_KIND_LABELS: Record<InsightSlide['kind'], string> = {
   cover: 'Sampul',
   finding: 'Temuan',
+  period: 'Analisis periode',
   advice: 'Saran',
   visual: 'Visual',
   closing: 'Penutup',
@@ -120,12 +127,38 @@ function findingNavigationLabel(insight: string, position: number): string {
   return 'Temuan ' + String(position + 1)
 }
 
-export function buildInsightSlides(dashboard: Dashboard, dataset: Dataset, analysisRows: DatasetRow[] = dataset.rows): InsightSlide[] {
+export function buildInsightSlides(
+  dashboard: Dashboard,
+  dataset: Dataset,
+  analysisRows: DatasetRow[] = dataset.rows,
+  periodMode: InsightPeriodMode = 'auto',
+  filterState?: ActiveFilterState,
+): InsightSlide[] {
   const columns = dataset.columns
   const charts = dashboard.widgets.filter((widget): widget is ChartWidgetConfig => widget.kind === 'chart' && widget.visible)
-  const insights = buildAutoInsights({ ...dataset, rows: analysisRows, rowCount: analysisRows.length })
+  const analysisDataset = { ...dataset, rows: analysisRows, rowCount: analysisRows.length }
+  const insights = buildAutoInsights(analysisDataset)
+  const activeDateFilter = dashboard.filters.find((filter) =>
+    filter.kind === 'dateRange' && Boolean(filterState?.dateRanges[filter.fieldId]?.start || filterState?.dateRanges[filter.fieldId]?.end),
+  )
+  const selectedRange = activeDateFilter ? filterState?.dateRanges[activeDateFilter.fieldId] : undefined
+  const periodAnalysis = buildPeriodAnalysis(
+    analysisDataset,
+    analysisRows,
+    periodMode,
+    activeDateFilter?.fieldId,
+    selectedRange,
+  )
 
   const slides: InsightSlide[] = [{ kind: 'cover', id: 'cover', label: dashboard.name }]
+  if (periodAnalysis) {
+    slides.push({
+      kind: 'period',
+      id: 'period-series',
+      label: periodAnalysis.mode === 'month' ? 'Analisis per Bulan' : 'Analisis per Tanggal',
+      analysis: periodAnalysis,
+    })
+  }
   insights.forEach((generatedText, position) => {
     const id = insightOverrideId(generatedText)
     const text = dashboard.insightEdits?.[id] ?? generatedText
@@ -146,6 +179,8 @@ export function insightSlideSnippet(slide: InsightSlide): string {
       const headline = slide.text.match(/^Temuan:\s*(.+)$/m)?.[1]
       return headline ?? slide.text.split('\n')[0] ?? 'Temuan analisis'
     }
+    case 'period':
+      return `${slide.analysis.buckets.length} periode · ${slide.analysis.trendLabel} · ${slide.analysis.metricLabel}`
     case 'advice':
       return 'Insight otomatis dan saran AI dengan grafik konteks.'
     case 'visual':

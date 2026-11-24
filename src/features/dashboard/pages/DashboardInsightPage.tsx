@@ -34,6 +34,7 @@ import {
   type InsightDeckData,
 } from '@/services/insight-deck.service'
 import { InsightSlideContent } from '../components/InsightSlideContent'
+import type { InsightPeriodMode } from '@/services/period-analysis.service'
 
 const AUTOPLAY_MS = 8000
 
@@ -46,11 +47,14 @@ export function DashboardInsightPage() {
   const [overview, setOverview] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [exportingPptx, setExportingPptx] = useState(false)
+  const [periodMode, setPeriodMode] = useState<InsightPeriodMode>('auto')
 
   const { dashboard, dataset } = workspace
   const slides = useMemo(
-    () => (dashboard && dataset ? buildInsightSlides(dashboard, dataset, workspace.filteredRows) : []),
-    [dashboard, dataset, workspace.filteredRows],
+    () => (dashboard && dataset
+      ? buildInsightSlides(dashboard, dataset, workspace.filteredRows, periodMode, workspace.filterState)
+      : []),
+    [dashboard, dataset, workspace.filteredRows, workspace.filterState, periodMode],
   )
   const index = slides.length > 0 ? Math.min(slideIndex, slides.length - 1) : 0
   const current = slides[index]
@@ -132,6 +136,8 @@ export function DashboardInsightPage() {
     onStart: () => goTo(1),
     onResetFilters: workspace.resetFilters,
     onSaveInsightEdit: workspace.saveInsightEdit,
+    periodMode,
+    periodAnalysis: slides.find((slide) => slide.kind === 'period')?.analysis ?? null,
   }
 
   async function handleExportPptx() {
@@ -167,6 +173,23 @@ export function DashboardInsightPage() {
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1 rounded-lg border bg-card p-1" role="group" aria-label="Granularitas analisis periode">
+            <span className="px-1.5 text-[10px] text-muted-foreground">Analisis per</span>
+            {([
+              { value: 'auto', label: 'Auto' },
+              { value: 'month', label: 'Bulan' },
+              { value: 'day', label: 'Tanggal' },
+            ] as const).map((option) => (
+              <button
+                key={option.value}
+                type="button"
+                aria-pressed={periodMode === option.value}
+                onClick={() => { setPeriodMode(option.value); setSlideIndex(0); setOverview(false); setPlaying(false) }}
+                className={cn('rounded-md px-2 py-1.5 text-[11px] font-medium transition-colors', periodMode === option.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-secondary')}
+                title={option.value === 'auto' ? 'Pilih harian untuk rentang pendek dan bulanan untuk rentang panjang' : option.value === 'month' ? 'Bandingkan setiap bulan dalam rentang terpilih' : 'Bandingkan setiap tanggal dalam rentang terpilih'}
+              >{option.label}</button>
+            ))}
+          </div>
           <Button variant="default" size="sm" onClick={() => void handleExportPptx()} disabled={exportingPptx}>
             {exportingPptx ? <LoaderCircle className="size-4 animate-spin" /> : <Download className="size-4" />}
             {exportingPptx ? 'Menyusun PPTX…' : 'Unduh PPTX editable'}
