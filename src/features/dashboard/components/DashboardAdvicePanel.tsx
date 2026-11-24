@@ -11,6 +11,7 @@ import { InsightStructuredText } from './InsightStructuredText'
 import { buildAutoInsights } from '@/services/insight.service'
 import { findInsightSourceChart, insightOverrideId } from '@/services/insight-deck.service'
 import { GEMINI_KEY_STORAGE, requestAiDashboardAdvice } from '@/services/ai-advisor.service'
+import { buildInsightEvidence } from '@/services/insight-evidence.service'
 
 export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filterState, onFilterSelect, onSaveInsightEdit, periodAnalysis }: {
   dataset: Dataset
@@ -97,6 +98,7 @@ export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filter
             const insightId = insightOverrideId(generatedInsight)
             const insight = dashboard.insightEdits?.[insightId] ?? generatedInsight
             const source = findInsightSourceChart(generatedInsight, columns, sourceCharts)
+            const evidence = source ? null : buildInsightEvidence(generatedInsight, dataset, rows)
             const editing = editingInsightId === insightId
             return (
               <article key={insightId} className="rounded-lg border bg-background p-3">
@@ -136,7 +138,27 @@ export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filter
                       <ChartRenderer config={source} columns={columns} rows={rows} filterState={filterState} onFilterSelect={onFilterSelect} />
                     </div>
                   </details>
-                ) : <p className="mt-2 text-[10px] text-muted-foreground">Sumber: profil kualitas data dan ringkasan kolom.</p>}
+                ) : evidence ? (
+                  <details className="mt-2 rounded-lg border bg-card/50 p-2">
+                    <summary className="cursor-pointer text-[11px] font-medium text-primary">
+                      Bukti baris data · {evidence.samples.length} contoh dari {evidence.totalMatchingRows.toLocaleString('id-ID')} baris
+                    </summary>
+                    <p className="mt-2 text-[10px] text-muted-foreground">{evidence.summary} Sumber: {evidence.sourceName}</p>
+                    <div className="mt-2 overflow-x-auto rounded-md border bg-background">
+                      <table className="w-full min-w-max border-collapse text-[10px]">
+                        <thead><tr className="border-b bg-muted/50 text-left">
+                          {evidence.columns.map((column) => <th key={column} className="whitespace-nowrap px-2 py-1.5 font-semibold text-muted-foreground">{column}</th>)}
+                        </tr></thead>
+                        <tbody>{evidence.samples.map((sample) => (
+                          <tr key={sample.key} className="border-b last:border-0">
+                            {sample.values.map((value, cellIndex) => <td key={cellIndex} className="whitespace-nowrap px-2 py-1.5">{value}</td>)}
+                          </tr>
+                        ))}</tbody>
+                      </table>
+                    </div>
+                    <p className="mt-2 text-[10px] leading-relaxed text-muted-foreground">{evidence.method}</p>
+                  </details>
+                ) : <p className="mt-2 text-[10px] text-muted-foreground">Sumber baris belum dapat dipetakan otomatis untuk temuan ini.</p>}
               </article>
             )
           })}

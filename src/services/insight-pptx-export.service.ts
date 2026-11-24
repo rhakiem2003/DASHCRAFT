@@ -9,6 +9,7 @@ import { formatNumber } from '@/lib/formatters'
 import { findDatasetColumn, chartUsesSeries, validateChartConfig } from './widget-validation'
 import { buildExportFileName } from './export.service'
 import { buildInsightSlides } from './insight-deck.service'
+import { buildInsightEvidence, type InsightEvidence } from './insight-evidence.service'
 import { getContrastRatio } from './color-harmony.service'
 
 const W = 13.333
@@ -196,6 +197,59 @@ function addInsightSlide(slide: pptxgen.Slide, insight: InsightSlide, deck: Insi
     })
     y += section.h + 0.12
   }
+}
+
+function addFindingEvidencePage(
+  slide: pptxgen.Slide,
+  evidence: InsightEvidence,
+  deck: InsightDeckData,
+  theme: DashboardThemeColors,
+  page: number,
+  findingLabel: string,
+) {
+  addBase(slide, deck, theme, page, 'Bukti baris sumber · ' + findingLabel, 'CONTOH DATA AKTUAL')
+  addCard(slide, theme, M, 1.48, 12.16, 0.72)
+  slide.addText(evidence.summary, {
+    x: M + 0.2, y: 1.66, w: 11.72, h: 0.2,
+    fontFace: FONT_BODY, fontSize: 10, bold: true, color: hex(theme.text), margin: 0, fit: 'shrink',
+  })
+  slide.addText('Sumber data: ' + cleanText(evidence.sourceName, 72), {
+    x: M + 0.2, y: 1.94, w: 11.72, h: 0.13,
+    fontFace: FONT_BODY, fontSize: 7.5, color: hex(blend(theme.text, theme.card, 0.42)), margin: 0,
+  })
+
+  const rows = [
+    evidence.columns.map((value) => ({
+      text: cleanText(value, 42),
+      options: { bold: true, color: hex(theme.text), fill: hex(blend(theme.card, theme.accent, 0.1)) },
+    })),
+    ...evidence.samples.map((sample) => sample.values.map((value) => ({
+      text: cleanText(value, 58),
+      options: { color: hex(theme.text) },
+    }))),
+  ]
+  const tableY = 2.5
+  const tableHeight = Math.min(3.55, 0.48 * rows.length)
+  const firstColumnWidth = 2.35
+  const remainingWidth = Math.max(0.9, (12.16 - firstColumnWidth) / Math.max(1, evidence.columns.length - 1))
+  slide.addTable(rows, {
+    x: M, y: tableY, w: 12.16, h: tableHeight,
+    colW: [firstColumnWidth, ...Array(Math.max(0, evidence.columns.length - 1)).fill(remainingWidth)],
+    rowH: 0.48,
+    fontFace: FONT_BODY,
+    fontSize: 8,
+    color: hex(theme.text),
+    fill: { color: hex(theme.card) },
+    border: { type: 'solid', color: hex(blend(theme.text, theme.card, 0.78)), pt: 0.5 },
+    margin: 0.07,
+    valign: 'middle',
+    breakLine: false,
+  })
+  addCard(slide, theme, M, 6.0, 12.16, 0.78)
+  slide.addText(evidence.method, {
+    x: M + 0.2, y: 6.13, w: 11.72, h: 0.5,
+    fontFace: FONT_BODY, fontSize: 8, color: hex(theme.text), margin: 0, fit: 'shrink', valign: 'middle',
+  })
 }
 
 function buildChartSeries(chart: ChartWidgetConfig, columns: DatasetColumn[], rows: DatasetRow[]) {
@@ -509,6 +563,12 @@ export async function exportInsightDeckToPptx(
   findings.forEach((insight) => {
     const slide = presentation.addSlide()
     addInsightSlide(slide, insight, deck, theme, page++)
+    if (!insight.chart) {
+      const evidence = buildInsightEvidence(insight.text, deck.dataset, deck.rows)
+      if (evidence) {
+        addFindingEvidencePage(presentation.addSlide(), evidence, deck, theme, page++, insight.label)
+      }
+    }
   })
   const advice = presentation.addSlide()
   addAdviceSlide(advice, deck, theme, page++, findings)

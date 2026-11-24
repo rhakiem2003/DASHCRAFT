@@ -38,6 +38,7 @@ import {
 import { ChartRenderer } from '../charts/ChartRenderer'
 import { DashboardAdvicePanel } from './DashboardAdvicePanel'
 import { InsightStructuredText } from './InsightStructuredText'
+import { buildInsightEvidence, type InsightEvidence } from '@/services/insight-evidence.service'
 
 const COMPARISON_LABELS: Record<Exclude<ComparisonType, 'none'>, string> = {
   period: 'Bandingkan periode',
@@ -113,7 +114,7 @@ function CoverSlide({ deck }: { deck: InsightDeckData }) {
 
 function FindingSlide({ slide, deck }: { slide: Extract<InsightSlide, { kind: 'finding' }>; deck: InsightDeckData }) {
   const { dataset, rows, filterState, onFilterSelect, totalFindings, onSaveInsightEdit } = deck
-  const emptyCells = dataset.columns.reduce((sum, column) => sum + column.nullCount, 0)
+  const evidence = buildInsightEvidence(slide.text, dataset, rows)
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(slide.text)
   const [saving, setSaving] = useState(false)
@@ -172,16 +173,54 @@ function FindingSlide({ slide, deck }: { slide: Extract<InsightSlide, { kind: 'f
           </div>
         </figure>
       ) : (
-        <div className="insight-evidence">
-          <p className="text-xs font-semibold text-primary">Sumber: profil kualitas data dan ringkasan kolom</p>
-          <div className="insight-closing-stats mt-3">
-            <article className="insight-summary-card"><Database className="size-4 text-brand" /><p>Baris dataset</p><strong>{dataset.rowCount.toLocaleString('id-ID')}</strong></article>
-            <article className="insight-summary-card"><BarChart3 className="size-4 text-brand" /><p>Kolom</p><strong>{dataset.columns.length}</strong></article>
-            <article className="insight-summary-card"><TriangleAlert className="size-4 text-brand" /><p>Sel kosong</p><strong>{emptyCells.toLocaleString('id-ID')}</strong></article>
-          </div>
-        </div>
+        <FindingSourceEvidence evidence={evidence} />
       )}
     </>
+  )
+}
+
+function FindingSourceEvidence({ evidence }: { evidence: InsightEvidence | null }) {
+  if (!evidence) return null
+
+  return (
+    <section className="insight-evidence space-y-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold text-primary">Bukti dari baris dataset</h3>
+          <p className="mt-1 text-xs text-muted-foreground">{evidence.summary}</p>
+          <p className="mt-1 text-[10px] text-muted-foreground">Sumber data: {evidence.sourceName}</p>
+        </div>
+        <span className="rounded-full border bg-background px-2.5 py-1 text-[10px] text-muted-foreground">
+          {evidence.samples.length} contoh baris
+        </span>
+      </div>
+      <div className="overflow-x-auto rounded-lg border bg-background">
+        <table className="w-full min-w-max border-collapse text-xs">
+          <thead>
+            <tr className="border-b bg-muted/50 text-left">
+              {evidence.columns.map((column) => (
+                <th key={column} className="whitespace-nowrap px-3 py-2 font-semibold text-muted-foreground">{column}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {evidence.samples.map((sample) => (
+              <tr key={sample.key} className="border-b last:border-0">
+                {sample.values.map((value, index) => (
+                  <td key={index} className={index === 0 ? 'max-w-56 whitespace-normal px-3 py-2 font-medium text-primary' : 'max-w-56 whitespace-nowrap px-3 py-2 text-foreground'}>
+                    <span title={value}>{value}</span>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-[10px] leading-relaxed text-muted-foreground">{evidence.method}</p>
+      <p className="text-[10px] text-muted-foreground">
+        Ditampilkan {evidence.samples.length} contoh dari {evidence.totalMatchingRows.toLocaleString('id-ID')} baris yang sesuai; bukan seluruh isi dataset.
+      </p>
+    </section>
   )
 }
 
