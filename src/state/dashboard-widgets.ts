@@ -115,6 +115,7 @@ export function createDashboardFromDataset(
     datasetId: dataset.id,
     createdAt: now,
     updatedAt: now,
+    layout: { mode: 'bento', preset: 'default' },
     widgets: [...kpiWidgets, ...chartWidgets],
     filters: deriveFilterConfigs(dataset.columns),
   }

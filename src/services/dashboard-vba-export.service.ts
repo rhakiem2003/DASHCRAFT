@@ -1,4 +1,4 @@
-import type { Dashboard } from '@/domain/dashboard.types'
+import type { Dashboard, KpiWidgetConfig, ChartWidgetConfig } from '@/domain/dashboard.types'
 import type { Dataset } from '@/domain/dataset.types'
 import { sanitizeFileName } from './export.service'
 import { buildExcelVbaModule } from './excel-vba-export.service'
@@ -16,8 +16,15 @@ const EXCEL_CHART_TYPES = new Set(['bar', 'column', 'line', 'area', 'pie'])
 export function generateDashboardVbaExport(dashboard: Dashboard, dataset: Dataset): DashboardVbaExport {
   const warnings: VbaExportWarning[] = []
   const visibleWidgets = dashboard.widgets.filter((widget) => widget.visible)
-  const supportedWidgets = visibleWidgets.filter((widget) => {
+  const supportedWidgets = visibleWidgets.filter((widget): widget is KpiWidgetConfig | ChartWidgetConfig => {
     if (widget.kind === 'kpi') return true
+    if (widget.kind !== 'chart') {
+      warnings.push({
+        title: `Visual not exported: ${widget.title}`,
+        detail: `Widget jenis ${widget.kind} belum memiliki representasi native di ekspor VBA Excel dan dilewati.`,
+      })
+      return false
+    }
     if (EXCEL_CHART_TYPES.has(widget.chartType)) return true
     warnings.push({
       title: `Visual not exported: ${widget.title}`,
@@ -39,8 +46,20 @@ export function generateDashboardVbaExport(dashboard: Dashboard, dataset: Datase
     if (widget.kind === 'chart' && widget.comparisonType && widget.comparisonType !== 'none') {
       warnings.push({ title: `Chart comparison: ${widget.title}`, detail: 'The chart is exported with its base aggregation; the comparison overlay is not reproduced.' })
     }
-    if (widget.kind === 'chart' && widget.limit !== 10) {
-      warnings.push({ title: `Category limit: ${widget.title}`, detail: 'The Excel chart currently uses all pivot categories; the Dashcraft category limit is not applied.' })
+    if (widget.kind === 'chart' && widget.aggregation === 'distinctCount') {
+      warnings.push({ title: `Distinct count: ${widget.title}`, detail: 'Standard Excel PivotTables do not calculate distinct count without the Data Model. This export uses Count (non-empty values), so the result can differ from Dashcraft.' })
+    }
+    if (widget.kind === 'chart') {
+      const category = dataset.columns.find((column) => column.id === widget.categoryFieldId)
+      const categoryCount = category
+        ? new Set(dataset.rows.map((row) => row[category.id]).filter((value) => value !== null && value !== undefined && String(value).trim() !== '').map((value) => String(value))).size
+        : 0
+      if (widget.limit > 0 && categoryCount > widget.limit) {
+        warnings.push({ title: `Category limit: ${widget.title}`, detail: `Dashcraft limits this chart to ${widget.limit} categories, but the Excel PivotChart currently includes all ${categoryCount} categories.` })
+      }
+      if (widget.sort !== 'none') {
+        warnings.push({ title: `Category sort: ${widget.title}`, detail: `The ${widget.sort === 'ascending' ? 'ascending' : 'descending'} category sort is not reproduced; Excel uses its PivotTable order.` })
+      }
     }
   }
 

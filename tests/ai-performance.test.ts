@@ -130,6 +130,32 @@ describe('AI advisor request reliability', () => {
     }
   })
 
+  it('does not send user-authored textbox notes or container labels to Gemini', async () => {
+    const dataset = await miniDataset()
+    const dashboard = dashboardFor(dataset)
+    const sensitiveNote = 'PRIVATE_INTERNAL_NOTE_DO_NOT_SEND_9384'
+    const sensitiveLabel = 'PRIVATE_CONTAINER_LABEL_DO_NOT_SEND_2817'
+    dashboard.widgets.push(
+      { id: 'private-note', kind: 'textbox', title: 'Catatan internal', content: sensitiveNote, visible: true, order: 2 },
+      { id: 'private-container', kind: 'container', title: 'Area internal', label: sensitiveLabel, visible: true, order: 3 },
+    )
+    const originalFetch = globalThis.fetch
+    let requestBody = ''
+
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requestBody = String(init?.body ?? '')
+      return successResponse()
+    }) as typeof fetch
+
+    try {
+      await requestAiDashboardAdvice(dataset, dashboard, 'test-key')
+      expect(requestBody).not.toContain(sensitiveNote)
+      expect(requestBody).not.toContain(sensitiveLabel)
+      expect(requestBody).toContain('hasUserNotes')
+    } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
   it('retries one temporary 503 before succeeding', async () => {
     const dataset = await miniDataset()
     const dashboard = dashboardFor(dataset)

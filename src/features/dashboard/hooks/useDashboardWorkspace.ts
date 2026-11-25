@@ -53,6 +53,7 @@ export function useDashboardWorkspace() {
     setDashboardBackground,
     setDashboardLayout,
     setDashboardWidgets,
+    setDashboardInsightEdits,
     applyDashboardRename,
     updateColumnType: updateStoredColumnType,
     updateColumnDisplayName: updateStoredColumnDisplayName,
@@ -200,6 +201,37 @@ export function useDashboardWorkspace() {
     }
   }, [dashboard, dataset, filterState, markDashboardSaved, getDashboardRevision, setDashboardWidgets])
 
+  const saveInsightEdit = useCallback(async (insightId: string, content: string): Promise<boolean> => {
+    if (!dashboard || !dataset) return false
+    const trimmed = content.trim()
+    if (!trimmed) {
+      toast.error('Insight tidak boleh kosong')
+      return false
+    }
+
+    const edits = { ...(dashboard.insightEdits ?? {}), [insightId]: trimmed }
+    setDashboardInsightEdits(dashboard.id, edits)
+    const savedRevision = getDashboardRevision(dashboard.id)
+    setSaving(true)
+    try {
+      const saved = await saveWorkspace({
+        dataset,
+        dashboard: { ...dashboard, insightEdits: edits },
+        filterState,
+      })
+      markDashboardSaved(saved.id, saved.updatedAt, savedRevision)
+      toast.success('Insight berhasil disimpan')
+      return true
+    } catch (cause) {
+      toast.error('Insight gagal disimpan', {
+        description: storageErrorMessage(toStorageError(cause)),
+      })
+      return false
+    } finally {
+      setSaving(false)
+    }
+  }, [dashboard, dataset, filterState, setDashboardInsightEdits, getDashboardRevision, markDashboardSaved])
+
   function selectWidget(widgetId: string) {
     setSelectedWidgetId(widgetId)
   }
@@ -245,6 +277,35 @@ export function useDashboardWorkspace() {
     insertWidget(widget)
     setSelectedWidgetId(widget.id)
     toast.success(`“${widget.title}” ditambahkan`)
+  }
+
+  function addTextbox() {
+    if (!dashboard) return
+    const widget: DashboardWidget = {
+      id: `textbox-${Date.now()}`,
+      kind: 'textbox',
+      title: 'Catatan Baru',
+      content: 'Tulis sesuatu di sini...',
+      visible: true,
+      order: dashboard.widgets.length,
+    }
+    insertWidget(widget)
+    openEditor(widget.id)
+  }
+
+  function addContainer() {
+    if (!dashboard) return
+    const widget: DashboardWidget = {
+      id: `container-${Date.now()}`,
+      kind: 'container',
+      title: 'Seksi Baru',
+      label: 'Seksi Baru',
+      visible: true,
+      order: dashboard.widgets.length,
+      borderStyle: 'subtle',
+    }
+    insertWidget(widget)
+    openEditor(widget.id)
   }
 
   function duplicateWidget(widgetId: string) {
@@ -360,12 +421,15 @@ export function useDashboardWorkspace() {
     saving,
     activeFilterCount: countActiveFilters(filterState),
     saveDashboard,
+    saveInsightEdit,
     selectWidget,
     openEditor,
     closeEditor,
     addKpi,
     addChart,
     addSuggestedChart,
+    addTextbox,
+    addContainer,
     duplicateWidget,
     updateWidget,
     renameDashboard,

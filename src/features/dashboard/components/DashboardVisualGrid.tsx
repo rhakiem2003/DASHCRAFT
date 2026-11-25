@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState, forwardRef } from 'react'
 import type { DatasetColumn, DatasetRow } from '@/domain/dataset.types'
 import type { BentoPresetId, BentoSpan, ChartLayoutSize, ChartWidgetConfig, DashboardWidget, KpiWidgetConfig } from '@/domain/dashboard.types'
 import type { ActiveFilterState, ChartFilterSelection } from '@/domain/filter.types'
@@ -23,50 +23,61 @@ interface DashboardVisualGridProps {
   onResize: (widget: ChartWidgetConfig, size: ChartLayoutSize) => void
   onDuplicate: (widgetId: string) => void
   onMove: (widgetId: string, direction: 'up' | 'down') => void
-  onDelete: (widget: KpiWidgetConfig | ChartWidgetConfig) => void
+  onDelete: (widget: DashboardWidget) => void
+  onUpdateWidget?: (widget: DashboardWidget) => void
   layoutMode?: 'flow' | 'bento' | 'freeform'
   orderedWidgets?: DashboardWidget[]
   freeformEditMode?: boolean
   onFreeformEditModeChange?: (editing: boolean) => void
   bentoEditMode?: boolean
+  cardEditMode?: boolean
   bentoPreset?: BentoPresetId
   onBentoWidgetsChange?: (widgets: DashboardWidget[]) => void
   onBentoSpanChange?: (widget: DashboardWidget, span: BentoSpan) => void
   onSave: () => Promise<boolean>
   fit?: boolean
+  mobileStacked?: boolean
   stacked?: boolean
   compact?: boolean
+  showGrid?: boolean
+  snapToGrid?: boolean
 }
 
-export function DashboardVisualGrid({
-  kpiWidgets,
-  chartWidgets,
-  columns,
-  rows,
-  totalRowCount,
-  filterState,
-  onFilterSelect,
-  selectedWidgetId,
-  onSelect,
-  onEdit,
-  onCode,
-  onResize,
-  onDuplicate,
-  onMove,
-  onDelete,
-  layoutMode = 'flow',
-  orderedWidgets = [],
-  freeformEditMode = false,
-  onFreeformEditModeChange = () => {},
-  bentoEditMode = false,
-  bentoPreset = 'default',
-  onBentoWidgetsChange,
-  onBentoSpanChange,
-  onSave,
-  fit = false,
-  stacked = false,
-  compact = false,
-}: DashboardVisualGridProps) {
+export const DashboardVisualGrid = forwardRef<any, DashboardVisualGridProps>((props, ref) => {
+  const {
+    kpiWidgets,
+    chartWidgets,
+    columns,
+    rows,
+    totalRowCount,
+    filterState,
+    onFilterSelect,
+    selectedWidgetId,
+    onSelect,
+    onEdit,
+    onCode,
+    onResize,
+    onDuplicate,
+    onMove,
+    onDelete,
+    onUpdateWidget,
+    layoutMode = 'flow',
+    orderedWidgets = [],
+    freeformEditMode = false,
+    onFreeformEditModeChange = () => {},
+    bentoEditMode = false,
+    cardEditMode = false,
+    bentoPreset = 'default',
+    onBentoWidgetsChange,
+    onBentoSpanChange,
+    onSave,
+    fit = false,
+    mobileStacked = false,
+    stacked = false,
+    compact = false,
+    showGrid = true,
+    snapToGrid = true,
+  } = props
   const flowLayout = useMemo(() => composeFlowLayout(chartWidgets, stacked), [chartWidgets, stacked])
 
   // Fit-to-screen: bagi tinggi ruang grafik yang terukur ke tiap baris sehingga
@@ -86,15 +97,15 @@ export function DashboardVisualGrid({
 
   const flowRowPx = useMemo(() => {
     const rows = flowLayout.rows
-    const minRow = compact ? 110 : 150
-    if (!flowFit || chartGridHeight <= 0 || rows <= 0) return minRow
+    if (!flowFit || chartGridHeight <= 0 || rows <= 0) return compact ? 110 : 150
     const gap = 16 // gap-4 pada .dashboard-chart-grid
-    return Math.max(minRow, (chartGridHeight - gap * (rows - 1)) / rows)
+    return Math.max(1, (chartGridHeight - gap * (rows - 1)) / rows)
   }, [flowFit, chartGridHeight, flowLayout.rows, compact])
 
   if (layoutMode === 'freeform' && onBentoWidgetsChange) {
     return (
       <FreeformCanvas
+        ref={ref}
         widgets={orderedWidgets}
         isEditing={freeformEditMode}
         onEditingChange={onFreeformEditModeChange}
@@ -113,6 +124,10 @@ export function DashboardVisualGrid({
         onDelete={onDelete}
         onWidgetsChange={onBentoWidgetsChange}
         onSave={onSave}
+        fit={fit}
+        mobileStacked={mobileStacked}
+        showGrid={showGrid}
+        snapToGrid={snapToGrid}
       />
     )
   }
@@ -134,6 +149,7 @@ export function DashboardVisualGrid({
         onDuplicate={onDuplicate}
         onMove={onMove}
         onDelete={onDelete}
+        onUpdateWidget={(_id, updated) => onUpdateWidget?.(updated)}
         editMode={bentoEditMode}
         preset={bentoPreset}
         onWidgetsChange={onBentoWidgetsChange}
@@ -157,6 +173,7 @@ export function DashboardVisualGrid({
               totalRowCount={totalRowCount}
               columns={columns}
               selected={selectedWidgetId === widget.id}
+              isEditing={cardEditMode}
               onSelect={() => onSelect(widget.id)}
               onEdit={() => onEdit(widget.id)}
               onCode={() => onCode(widget.id)}
@@ -196,6 +213,7 @@ export function DashboardVisualGrid({
               filterState={filterState}
               onFilterSelect={onFilterSelect}
               selected={selectedWidgetId === widget.id}
+              isEditing={cardEditMode}
               onEdit={() => onEdit(widget.id)}
               onCode={() => onCode(widget.id)}
               onResize={(size) => onResize(widget, size)}
@@ -212,4 +230,4 @@ export function DashboardVisualGrid({
       ) : null}
     </>
   )
-}
+})

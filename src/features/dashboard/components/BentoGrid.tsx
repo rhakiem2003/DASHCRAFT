@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerE
 import { ArrowLeftRight } from 'lucide-react'
 import { toast } from 'sonner'
 import type { DatasetColumn, DatasetRow } from '@/domain/dataset.types'
-import type { BentoPresetId, BentoSpan, ChartLayoutSize, ChartWidgetConfig, DashboardWidget, KpiWidgetConfig } from '@/domain/dashboard.types'
+import type { BentoPresetId, BentoSpan, ChartLayoutSize, ChartWidgetConfig, DashboardWidget } from '@/domain/dashboard.types'
 import type { ActiveFilterState, ChartFilterSelection } from '@/domain/filter.types'
 import { cn } from '@/lib/utils'
 import { BENTO_CELL, BENTO_COLUMNS, BENTO_GAP, bentoChartHeight, clampSpan, composeBentoLayout, effectiveSpan, swapWidgetSlots, type BentoPlacement } from '@/services/bento.service'
 import { ChartCard } from './ChartCard'
 import { KpiCard } from './KpiCard'
+import { TextboxCard } from './TextboxCard'
+import { ContainerCard } from './ContainerCard'
 
 interface BentoGridProps {
   widgets: DashboardWidget[]
@@ -23,7 +25,8 @@ interface BentoGridProps {
   onResize: (widget: ChartWidgetConfig, size: ChartLayoutSize) => void
   onDuplicate: (widgetId: string) => void
   onMove: (widgetId: string, direction: 'up' | 'down') => void
-  onDelete: (widget: KpiWidgetConfig | ChartWidgetConfig) => void
+  onDelete: (widget: DashboardWidget) => void
+  onUpdateWidget: (widgetId: string, updated: DashboardWidget) => void
   editMode: boolean
   preset: BentoPresetId
   onWidgetsChange: (widgets: DashboardWidget[]) => void
@@ -57,6 +60,7 @@ export function BentoGrid({
   onDuplicate,
   onMove,
   onDelete,
+  onUpdateWidget,
   editMode,
   preset,
   onWidgetsChange,
@@ -103,7 +107,7 @@ export function BentoGrid({
     })
     const tracks: string[] = []
     for (let r = 1; r <= rowCount; r += 1) {
-      tracks.push(kpiRows.has(r) ? '96px' : `minmax(${compact ? 56 : 64}px, 1fr)`)
+      tracks.push(kpiRows.has(r) ? (compact ? '76px' : '88px') : 'minmax(0, 1fr)')
     }
     return tracks.join(' ')
   }, [fit, compact, widgets, placements, rowCount])
@@ -249,6 +253,7 @@ export function BentoGrid({
                 totalRowCount={totalRowCount}
                 columns={columns}
                 selected={selectedWidgetId === widget.id}
+                isEditing={editMode}
                 onSelect={() => onSelect(widget.id)}
                 onEdit={() => onEdit(widget.id)}
                 onCode={() => onCode(widget.id)}
@@ -259,6 +264,24 @@ export function BentoGrid({
                 canMoveUp={index > 0}
                 canMoveDown={index < widgets.length - 1}
               />
+            ) : widget.kind === 'textbox' ? (
+              <TextboxCard
+                widget={widget}
+                selected={selectedWidgetId === widget.id}
+                isEditing={editMode}
+                onSelect={() => onSelect(widget.id)}
+                onUpdate={(updated) => onUpdateWidget(widget.id, { ...widget, ...updated })}
+                onDelete={() => onDelete(widget)}
+              />
+            ) : widget.kind === 'container' ? (
+              <ContainerCard
+                widget={widget}
+                selected={selectedWidgetId === widget.id}
+                isEditing={editMode}
+                onSelect={() => onSelect(widget.id)}
+                onUpdate={(updated) => onUpdateWidget(widget.id, { ...widget, ...updated })}
+                onDelete={() => onDelete(widget)}
+              />
             ) : (
               <ChartCard
                 widget={widget}
@@ -267,6 +290,7 @@ export function BentoGrid({
                 filterState={filterState}
                 onFilterSelect={onFilterSelect}
                 selected={selectedWidgetId === widget.id}
+                isEditing={editMode}
                 onEdit={() => onEdit(widget.id)}
                 onCode={() => onCode(widget.id)}
                 onResize={(size) => onResize(widget, size)}

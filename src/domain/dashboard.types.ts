@@ -17,10 +17,10 @@ export interface BentoSpan {
   rowStart?: number
 }
 
-export type BentoPresetId = 'default' | 'besar-kiri' | 'besar-kanan' | 'besar-atas'
+export type BentoPresetId = 'default' | 'besar-kiri' | 'besar-kanan' | 'besar-atas' | 'kpi-fokus'
 
 export interface DashboardLayout {
-  mode: 'flow' | 'bento' | 'freeform'
+  mode: 'bento' | 'freeform'
   preset?: BentoPresetId
   /** True when widget pins come from an intentional apply (BentoBuilder), not legacy data. */
   pinned?: boolean
@@ -99,7 +99,21 @@ export interface ChartWidgetConfig extends BaseWidgetConfig, ChartSpec {
   layoutSize?: ChartLayoutSize
 }
 
-export type DashboardWidget = KpiWidgetConfig | ChartWidgetConfig
+export interface TextboxWidgetConfig extends BaseWidgetConfig {
+  kind: 'textbox'
+  content: string
+  fontSize?: 'sm' | 'base' | 'lg' | 'xl' | '2xl'
+  textAlign?: 'left' | 'center' | 'right'
+}
+
+export interface ContainerWidgetConfig extends BaseWidgetConfig {
+  kind: 'container'
+  label?: string
+  borderStyle?: 'solid' | 'dashed' | 'subtle'
+  bgColor?: string
+}
+
+export type DashboardWidget = KpiWidgetConfig | ChartWidgetConfig | TextboxWidgetConfig | ContainerWidgetConfig
 
 export type DashboardBackground =
   | { kind: 'theme' }
@@ -117,6 +131,8 @@ export interface Dashboard {
   filters: DashboardFilterConfig[]
   background?: DashboardBackground
   layout?: DashboardLayout
+  /** User-authored overrides for generated insight cards, keyed by stable slide id. */
+  insightEdits?: Record<string, string>
 }
 
 export interface ChartRecommendation extends ChartSpec {

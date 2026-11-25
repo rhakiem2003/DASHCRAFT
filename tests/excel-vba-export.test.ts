@@ -66,7 +66,7 @@ describe('Excel VBA generation', () => {
     expect(result.code).toContain('If fieldName = "DC_RowCount" Then')
     expect(result.code).toContain('valueBox.DrawingObject.Formula')
     expect(result.code).toContain("valueCell.Formula = \"='Pivot'!\"")
-    expect(result.warnings).toEqual([])
+    expect(result.warnings.map((warning) => warning.title)).toContain('Category sort: Sales by Product')
   })
 
   it('uses an Excel timeline for a date-range filter', () => {
@@ -105,7 +105,22 @@ describe('Excel VBA generation', () => {
     const code = buildExcelVbaModule(fiveKpiDashboard, dataset)
 
     expect(code).toContain('DC_KPI_ROWS As Long = 2')
-    expect(code).toContain('DC_KPI_TOP + DC_KPI_ROWS * (DC_KPI_H + DC_GAP)')
+    expect(code).toContain('250, 354, 826, 104')
+    expect(code).toContain('250, 472, 826, 340')
+  })
+
+  it('exports the dashboard bento spans and freeform positions instead of imposing a fixed two-column grid', () => {
+    const customDashboard: Dashboard = {
+      ...dashboard,
+      layout: { mode: 'freeform' },
+      widgets: dashboard.widgets.map((widget, index) => ({
+        ...widget,
+        freeformPos: { x: 40 + index * 20, y: 30 + index * 25, w: 360, h: 220 },
+      })),
+    }
+    const code = buildExcelVbaModule(customDashboard, dataset)
+    expect(code).toContain('290, 266, 360, 220')
+    expect(code).toContain('310, 291, 360, 220')
   })
 
   it('generates a standard module from current KPI, chart, data field, and title configuration', () => {
@@ -116,6 +131,7 @@ describe('Excel VBA generation', () => {
     expect(code).toContain('"Product"')
     expect(code).toContain('"Net ""Sales""", "Net Sales"')
     expect(code).toContain('CreatePivotTable')
+    expect(code).toContain('rowTop = wsPivot.Cells(wsPivot.Rows.Count, 1).End(xlUp).Row + 3')
     expect(code).toContain('RefreshDashcraftDashboard')
     expect(code).toContain('"Sales by Product"')
     expect(code).toContain('"Net Sales"')
@@ -148,6 +164,21 @@ describe('Excel VBA generation', () => {
     expect(code).toContain('PrepareDateBucket wsData, "Order Date", "Date", "DC_DateBucket_1", "month"')
     expect(code).toContain('"DC_DateBucket_1", "DC_DateBucket_1"')
     expect(code).not.toContain('.Group Periods:=')
+  })
+
+  it('warns when distinct count, category limit, and category sort are not faithfully reproduced', () => {
+    const limitedDashboard: Dashboard = {
+      ...dashboard,
+      widgets: [
+        dashboard.widgets[0]!,
+        { ...dashboard.widgets[1]!, aggregation: 'distinctCount', limit: 1, sort: 'ascending' },
+      ],
+    }
+    const result = generateDashboardVbaExport(limitedDashboard, dataset)
+    const warningTitles = result.warnings.map((warning) => warning.title)
+    expect(warningTitles).toContain('Distinct count: Sales by Product')
+    expect(warningTitles).toContain('Category limit: Sales by Product')
+    expect(warningTitles).toContain('Category sort: Sales by Product')
   })
 
   it('keeps generated VBA procedure and block delimiters balanced for a dummy dataset', () => {

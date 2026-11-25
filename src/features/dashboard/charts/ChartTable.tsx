@@ -12,8 +12,8 @@ export function ChartTable({
   selectedKeys = [],
 }: ChartTableProps) {
   return (
-    <div className="px-4 pb-4">
-      <div className="chart-scroll max-h-[300px] overflow-auto rounded-lg border">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-4 pb-4">
+      <div className="chart-scroll min-h-0 min-w-0 max-h-[300px] flex-1 overflow-auto rounded-lg border">
         <table className="w-full text-sm">
           <thead className="sticky top-0 bg-secondary/70 text-xs text-muted-foreground">
             <tr>

@@ -20,6 +20,7 @@ import {
   RotateCcw,
   Rows3,
   Save,
+  Sparkles,
 } from 'lucide-react'
 import type { ExportFormat } from '@/services/export.service'
 import type { PdfLayout } from '@/services/export.service'
@@ -60,6 +61,8 @@ interface DashboardHeaderProps {
   onLayoutModeChange: (mode: 'flow' | 'bento' | 'freeform') => void
   freeformEditMode: boolean
   onFreeformEditModeChange: (editing: boolean) => void
+  flowEditMode: boolean
+  onFlowEditModeChange: (editing: boolean) => void
   bentoPreset: BentoPresetId
   onPresetChange: (preset: BentoPresetId) => void
   onBentoReset: () => void
@@ -96,6 +99,8 @@ export function DashboardHeader({
   onLayoutModeChange,
   freeformEditMode,
   onFreeformEditModeChange,
+  flowEditMode,
+  onFlowEditModeChange,
   bentoPreset,
   onPresetChange,
   onBentoReset,
@@ -124,10 +129,9 @@ export function DashboardHeader({
         </p>
       </div>
 
-      <div
-        className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border/60 px-4 py-2"
-        data-export-exclude
-      >
+      <div className="dashboard-header-reveal" data-export-exclude>
+        <div className="dashboard-header-toolbar">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-border/60 px-4 py-2">
         <Button variant="ghost" size="sm" asChild className="-ml-2 max-sm:px-2" aria-label="Data & preview">
           <Link to={`/data-preview/${datasetId}`}>
             <ArrowLeft className="size-4" />
@@ -216,6 +220,21 @@ export function DashboardHeader({
           >
             <PencilRuler className="size-3.5" />
             Edit
+          </Button>
+        ) : null}
+
+        {layoutMode === 'flow' ? (
+          <Button
+            variant={flowEditMode ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => onFlowEditModeChange(!flowEditMode)}
+            className="h-8 gap-1.5 px-2.5"
+            aria-pressed={flowEditMode}
+            aria-label={flowEditMode ? 'Selesai edit visual' : 'Edit visual'}
+            title={flowEditMode ? 'Sembunyikan kontrol edit visual' : 'Tampilkan kontrol edit visual'}
+          >
+            {flowEditMode ? <Check className="size-3.5" /> : <PencilRuler className="size-3.5" />}
+            {flowEditMode ? 'Selesai' : 'Edit'}
           </Button>
         ) : null}
 
@@ -332,12 +351,15 @@ export function DashboardHeader({
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <Button variant="ghost" size="sm" asChild className="-mr-2">
-            <Link to={`/insight/${dashboardId}`}>
-              Insight
-              <ArrowRight className="size-4" />
+          <Button variant="default" size="sm" asChild className="gap-1.5 shadow-sm">
+            <Link to={`/insight/${dashboardId}`} aria-label="Buka Insight dan Analisis">
+              <Sparkles className="size-4" />
+              <span>Insight & Analisis</span>
+              <ArrowRight className="size-4 opacity-80" />
             </Link>
           </Button>
+        </div>
+          </div>
         </div>
       </div>
     </>

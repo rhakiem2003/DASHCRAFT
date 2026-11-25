@@ -15,6 +15,7 @@ export function KpiCard({
   rows,
   columns,
   selected,
+  isEditing = false,
   onSelect,
   onEdit,
   onCode,
@@ -30,6 +31,7 @@ export function KpiCard({
   totalRowCount: number
   columns: DatasetColumn[]
   selected: boolean
+  isEditing?: boolean
   onSelect: () => void
   onEdit: () => void
   onCode?: () => void
@@ -78,27 +80,29 @@ export function KpiCard({
 
   return (
     <Card
-      role="button"
-      tabIndex={0}
+      role={isEditing ? 'button' : undefined}
+      tabIndex={isEditing ? 0 : -1}
       style={makeWidgetCardStyle(widget.cardStyle)}
-      onClick={onSelect}
-      onKeyDown={(event) => {
+      onClick={isEditing ? onSelect : undefined}
+      onKeyDown={isEditing ? (event) => {
         if (event.target !== event.currentTarget) return
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault()
           onSelect()
         }
-      }}
-      className={cn('group h-full min-w-0 cursor-pointer gap-0 overflow-hidden py-0 transition-all outline-none hover:border-brand/40 hover:shadow-sm focus-visible:ring-3 focus-visible:ring-ring/40', selected && 'border-brand/60 ring-2 ring-brand/20')}
+      } : undefined}
+      className={cn('h-full min-w-0 gap-0 overflow-hidden py-0 transition-all outline-none', isEditing && 'group cursor-pointer hover:border-brand/40 hover:shadow-sm focus-visible:ring-3 focus-visible:ring-ring/40', isEditing && selected && 'border-brand/60 ring-2 ring-brand/20')}
     >
       <div className="flex min-w-0 items-center justify-between gap-2 px-3 pt-3">
         <div className="flex min-w-0 items-center gap-2">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-soft text-brand"><Icon className="size-4" /></span>
           <p className="min-w-0 break-words text-xs font-medium text-muted-foreground">{widget.title}</p>
         </div>
-        <div className="dashboard-kpi-menu -mr-2 -mt-1">
-          <WidgetMenu onEdit={onEdit} onCode={onCode} onDuplicate={onDuplicate} onMoveUp={onMoveUp} onMoveDown={onMoveDown} onDelete={onDelete} canMoveUp={canMoveUp} canMoveDown={canMoveDown} />
-        </div>
+        {isEditing ? (
+          <div className="-mr-2 -mt-1">
+            <WidgetMenu onEdit={onEdit} onCode={onCode} onDuplicate={onDuplicate} onMoveUp={onMoveUp} onMoveDown={onMoveDown} onDelete={onDelete} canMoveUp={canMoveUp} canMoveDown={canMoveDown} />
+          </div>
+        ) : null}
       </div>
       <div className="min-w-0 px-3 pb-3 pt-1">
         {problems.length === 0 ? (

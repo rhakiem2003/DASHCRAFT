@@ -296,9 +296,11 @@ export function ChartRenderer({
   }
 
   return (
-    <>
-      {renderView()}
+    <div className="flex flex-1 min-h-0 w-full flex-col overflow-hidden">
+      <div className="flex-1 min-h-0 w-full overflow-hidden">
+        {renderView()}
+      </div>
       {comparisonSummary()}
-    </>
+    </div>
   )
 }

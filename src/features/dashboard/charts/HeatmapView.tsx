@@ -32,8 +32,8 @@ export function HeatmapView({
   }
 
   return (
-    <div className="px-4 pb-4">
-      <div className="chart-scroll max-h-[300px] overflow-auto rounded-lg border">
+    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-4 pb-4">
+      <div className="chart-scroll min-h-0 min-w-0 max-h-[300px] flex-1 overflow-auto rounded-lg border">
         <table className="w-full border-separate border-spacing-0.5 text-xs">
           <caption className="sr-only">
             {valueLabel} per {categoryLabel} dan {seriesLabel}

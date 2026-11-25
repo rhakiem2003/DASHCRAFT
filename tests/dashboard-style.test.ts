@@ -86,7 +86,7 @@ describe('makeCanvasGradientPresets', () => {
 })
 
 describe('toDomainDashboard', () => {
-  it('membawa field background saat memuat dashboard tersimpan', () => {
+  it('membawa background dan insight edits saat memuat dashboard tersimpan', () => {
     const stored: StoredDashboard = {
       id: 'd1',
       name: 'Uji',
@@ -96,11 +96,13 @@ describe('toDomainDashboard', () => {
       widgets: [],
       filters: [],
       background: { kind: 'solid', color: '#0b1f4d' },
+      insightEdits: { 'finding-0': 'Temuan yang telah diedit' },
       filterState: EMPTY_FILTER_STATE,
       datasetFileName: 'produk.csv',
       rowCount: 2,
     }
     const domain: Dashboard = toDomainDashboard(stored)
     expect(domain.background).toEqual({ kind: 'solid', color: '#0b1f4d' })
+    expect(domain.insightEdits).toEqual({ 'finding-0': 'Temuan yang telah diedit' })
   })
 })

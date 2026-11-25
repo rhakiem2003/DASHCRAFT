@@ -7,6 +7,14 @@ import { formatCsvValue } from './export.service'
 import { chartUsesSeries } from './widget-validation'
 import { getCategoryLabel, toDate, toNumber } from '@/lib/value-utils'
 import { createStoredZip, readStoredZip, type ZipEntry } from './zip-store.service'
+import {
+  generatePivotCacheDefinition,
+  generatePivotTable,
+  updateContentTypes,
+  updateWorkbookRels,
+  updateWorkbookXml,
+  nextRelationshipId,
+} from './excel/xml-templates'
 
 type ExcelCell = string | number | boolean | Date | null
 
@@ -333,6 +341,109 @@ function appendChartSummary(
   ]))
 }
 
+
+function addPivotTableParts(
+  entries: ZipEntry[],
+  dashboard: Dashboard,
+  dataset: Dataset,
+  dataRange: string,
+  headers: string[],
+  pivotStartRow: number,
+): void {
+  // Excel's native PivotTable UI has no portable distinct-count aggregation
+  // unless the workbook uses the Data Model. Keep the accurate static summary,
+  // but do not silently create a Sum PivotTable for that chart.
+  const charts = dashboard.widgets.filter((widget): widget is ChartWidgetConfig =>
+    widget.visible
+    && widget.kind === 'chart'
+    && widget.aggregation !== 'distinctCount'
+    && dataset.columns.some((column) => column.id === widget.categoryFieldId)
+    && dataset.columns.some((column) => column.id === widget.valueFieldId),
+  )
+  if (charts.length === 0) return
+
+  const cacheDefinition = generatePivotCacheDefinition(dataset.columns.length, headers, dataRange)
+  entries.push({ path: 'xl/pivotCache/pivotCacheDefinition1.xml', content: cacheDefinition })
+
+  const pivotSheetPath = 'xl/worksheets/sheet2.xml'
+  const pivotRelsPath = 'xl/worksheets/_rels/sheet2.xml.rels'
+  const existingPivotRels = entries.find((entry) => entry.path === pivotRelsPath)?.content
+  let pivotRels: string = typeof existingPivotRels === 'string'
+    ? existingPivotRels
+    : '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>'
+
+  const worksheetPartRefs: string[] = []
+  charts.forEach((widget, index) => {
+    const tableId = index + 1
+    const categoryIdx = dataset.columns.findIndex((column) => column.id === widget.categoryFieldId)
+    const valueIdx = dataset.columns.findIndex((column) => column.id === widget.valueFieldId)
+    const locationStart = pivotStartRow + index * 10
+    const locationRef = 'A' + locationStart + ':B' + (locationStart + 7)
+    const pivotName = 'DashcraftPivot' + tableId
+
+    const pivotTable = generatePivotTable(
+      pivotName,
+      1,
+      categoryIdx,
+      valueIdx,
+      widget.aggregation,
+      locationRef,
+      dataset.columns.length,
+      headers[valueIdx] ?? 'Nilai',
+    )
+    const pivotTablePath = 'xl/pivotTables/pivotTable' + tableId + '.xml'
+    entries.push({ path: pivotTablePath, content: pivotTable })
+
+    // Each worksheet relationship points to exactly one unique PivotTable part.
+    const relId = 'rId' + nextRelationshipId(pivotRels)
+    const worksheetRel = '<Relationship Id="' + relId + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotTable" Target="../pivotTables/pivotTable' + tableId + '.xml"/>'
+    pivotRels = pivotRels.replace('</Relationships>', worksheetRel + '</Relationships>')
+    worksheetPartRefs.push('<pivotTablePart r:id="' + relId + '"/>')
+
+    // A PivotTable part must point back to the shared PivotCache definition.
+    const tableRelationships = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+      '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+      '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/pivotCacheDefinition" Target="../pivotCache/pivotCacheDefinition1.xml"/>' +
+      '</Relationships>'
+    entries.push({
+      path: 'xl/pivotTables/_rels/pivotTable' + tableId + '.xml.rels',
+      content: tableRelationships,
+    })
+  })
+
+  const relIndex = entries.findIndex((entry) => entry.path === pivotRelsPath)
+  if (relIndex >= 0) entries[relIndex]!.content = pivotRels
+  else entries.push({ path: pivotRelsPath, content: pivotRels })
+
+  const pivotSheet = entries.find((entry) => entry.path === pivotSheetPath)
+  if (!pivotSheet || typeof pivotSheet.content !== 'string') {
+    throw new Error('Pivot worksheet is missing while creating native PivotTables.')
+  }
+  const worksheetXml = pivotSheet.content
+  const pivotTableParts = '<pivotTableParts count="' + charts.length + '">' +
+    worksheetPartRefs.join('') + '</pivotTableParts>'
+  if (worksheetXml.includes('<pivotTableParts')) {
+    pivotSheet.content = worksheetXml.replace(/<pivotTableParts\b[\s\S]*?<\/pivotTableParts>/, pivotTableParts)
+  } else if (worksheetXml.includes('<extLst>')) {
+    pivotSheet.content = worksheetXml.replace('<extLst>', pivotTableParts + '<extLst>')
+  } else {
+    pivotSheet.content = worksheetXml.replace('</worksheet>', pivotTableParts + '</worksheet>')
+  }
+
+  const contentTypesEntry = entries.find((entry) => entry.path === '[Content_Types].xml')
+  const workbookRelsEntry = entries.find((entry) => entry.path === 'xl/_rels/workbook.xml.rels')
+  const workbookEntry = entries.find((entry) => entry.path === 'xl/workbook.xml')
+  if (!contentTypesEntry || typeof contentTypesEntry.content !== 'string'
+    || !workbookRelsEntry || typeof workbookRelsEntry.content !== 'string'
+    || !workbookEntry || typeof workbookEntry.content !== 'string') {
+    throw new Error('Workbook metadata is incomplete while creating native PivotTables.')
+  }
+
+  contentTypesEntry.content = updateContentTypes(contentTypesEntry.content, charts.length)
+  const workbookRelId = nextRelationshipId(workbookRelsEntry.content)
+  workbookRelsEntry.content = updateWorkbookRels(workbookRelsEntry.content, workbookRelId)
+  workbookEntry.content = updateWorkbookXml(workbookEntry.content, 1, workbookRelId)
+}
 export function buildDashboardExcelBlob(
   dashboard: Dashboard,
   dataset: Dataset,
@@ -396,6 +507,7 @@ export function buildDashboardExcelBlob(
       e: { r: dataRows.length - 1, c: headers.length - 1 },
     })
     addDataTable(entries, headers, range)
+    addPivotTableParts(entries, dashboard, dataset, range, headers, pivotRows.length + 2)
   }
   if (snapshot) {
     if (snapshot.width <= 0 || snapshot.height <= 0) throw new Error('Ukuran snapshot dashboard tidak valid.')

@@ -59,6 +59,16 @@ export interface DatasetWarning {
   severity: 'info' | 'warning' | 'error'
 }
 
+export interface DatasetPrepAuditEntry {
+  id: string
+  appliedAt: string
+  problemCode: string
+  columnId?: string
+  actionLabel: string
+  affectedCount: number
+  description: string
+}
+
 export interface Dataset {
   id: string
   name: string
@@ -72,4 +82,6 @@ export interface Dataset {
   columns: DatasetColumn[]
   rows: DatasetRow[]
   warnings: DatasetWarning[]
+  /** Recent, user-approved data preparation actions for traceability. */
+  prepAudit?: DatasetPrepAuditEntry[]
 }

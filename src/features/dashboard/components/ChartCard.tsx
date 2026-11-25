@@ -18,6 +18,7 @@ export function ChartCard({
   filterState,
   onFilterSelect,
   selected,
+  isEditing = false,
   onEdit,
   onCode,
   onResize,
@@ -35,6 +36,7 @@ export function ChartCard({
   filterState: ActiveFilterState
   onFilterSelect: (selection: ChartFilterSelection[]) => void
   selected: boolean
+  isEditing?: boolean
   onEdit: () => void
   onCode?: () => void
   onResize: (size: ChartLayoutSize) => void
@@ -53,36 +55,43 @@ export function ChartCard({
       aria-label={widget.title}
       style={{ ...makeWidgetCardStyle(widget.cardStyle), ...style }}
       className={cn(
-        'h-full min-w-0 gap-0 overflow-hidden py-0 transition-shadow hover:shadow-sm',
-        selected && 'border-brand/60 ring-2 ring-brand/20',
+        'h-full min-w-0 gap-0 overflow-hidden py-0 transition-shadow',
+        isEditing && 'hover:shadow-sm',
+        isEditing && selected && 'border-brand/60 ring-2 ring-brand/20',
       )}
     >
       <div className="flex items-center justify-between gap-2 px-4 py-3">
-        <button type="button" onClick={onEdit} aria-label={`Edit ${widget.title}`} className="group min-w-0 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          <span className="flex items-center gap-2 text-sm font-semibold text-primary"><span className="truncate">{widget.title}</span><Pencil className="size-3 shrink-0 text-muted-foreground group-hover:text-brand" /></span>
-        </button>
-        <div className="flex shrink-0 items-center" onClick={(event) => event.stopPropagation()}>
-          <ChartSizeMenu value={widget.layoutSize ?? 'medium'} onChange={onResize} />
-          <WidgetMenu
-            onEdit={onEdit}
-            onCode={onCode}
-            filterSection={
-              <ChartFilterSubmenu
-                config={widget}
-                columns={columns}
-                rows={rows}
-                filterState={filterState}
-                onFilterSelect={onFilterSelect}
-              />
-            }
-            onDuplicate={onDuplicate}
-            onMoveUp={onMoveUp}
-            onMoveDown={onMoveDown}
-            onDelete={onDelete}
-            canMoveUp={canMoveUp}
-            canMoveDown={canMoveDown}
-          />
-        </div>
+        {isEditing ? (
+          <button type="button" onClick={onEdit} aria-label={`Edit ${widget.title}`} className="group min-w-0 rounded text-left outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <span className="flex items-center gap-2 text-sm font-semibold text-primary"><span className="truncate">{widget.title}</span><Pencil className="size-3 shrink-0 text-muted-foreground group-hover:text-brand" /></span>
+          </button>
+        ) : (
+          <p className="min-w-0 truncate text-sm font-semibold text-primary">{widget.title}</p>
+        )}
+        {isEditing ? (
+          <div className="flex shrink-0 items-center" onClick={(event) => event.stopPropagation()}>
+            <ChartSizeMenu value={widget.layoutSize ?? 'medium'} onChange={onResize} />
+            <WidgetMenu
+              onEdit={onEdit}
+              onCode={onCode}
+              filterSection={
+                <ChartFilterSubmenu
+                  config={widget}
+                  columns={columns}
+                  rows={rows}
+                  filterState={filterState}
+                  onFilterSelect={onFilterSelect}
+                />
+              }
+              onDuplicate={onDuplicate}
+              onMoveUp={onMoveUp}
+              onMoveDown={onMoveDown}
+              onDelete={onDelete}
+              canMoveUp={canMoveUp}
+              canMoveDown={canMoveDown}
+            />
+          </div>
+        ) : null}
       </div>
 
       <div className="chart-body flex min-h-0 flex-1 flex-col">
@@ -90,7 +99,7 @@ export function ChartCard({
       </div>
 
       {widget.description ? (
-        <p className="border-t px-4 py-2 text-[11px] text-muted-foreground">
+        <p className="chart-description border-t px-4 py-2 text-[11px] text-muted-foreground">
           {widget.description}
         </p>
       ) : null}
