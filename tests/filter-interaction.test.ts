@@ -11,6 +11,7 @@ import {
   getDateBucketRange,
   getInteractionFilters,
   getTimelinePeriods,
+  isValidDateRange,
   toggleChartFilters,
   withoutFieldFilters,
 } from '@/services/filter.service'
@@ -119,6 +120,17 @@ describe('available and effective interaction filters', () => {
     expect(defaults.some((filter) => filter.fieldId === 'product')).toBe(false)
     expect(applyFilters(rows, defaults, state)).toEqual(rows)
     expect(applyFilters(rows, getInteractionFilters(defaults, columns, state), state)).toEqual([rows[0]])
+  })
+})
+
+describe('date range validation', () => {
+  it('accepts open-ended and ordered ISO date ranges, and rejects inverted ranges', () => {
+    expect(isValidDateRange({})).toBe(true)
+    expect(isValidDateRange({ start: '2025-01-01' })).toBe(true)
+    expect(isValidDateRange({ end: '2025-12-31' })).toBe(true)
+    expect(isValidDateRange({ start: '2025-01-01', end: '2025-12-31' })).toBe(true)
+    expect(isValidDateRange({ start: '2025-05-01', end: '2025-05-01' })).toBe(true)
+    expect(isValidDateRange({ start: '2025-12-01', end: '2025-01-01' })).toBe(false)
   })
 })
 
