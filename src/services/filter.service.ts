@@ -117,6 +117,11 @@ export function getInteractionFilters(
   return Array.from(filters.values())
 }
 
+/** Date inputs use ISO YYYY-MM-DD values, so lexical order matches calendar order. */
+export function isValidDateRange(range: { start?: string; end?: string }): boolean {
+  return !range.start || !range.end || range.start <= range.end
+}
+
 export function withoutFieldFilters(state: ActiveFilterState, fieldIds: string[]): ActiveFilterState {
   const categoryValues = { ...state.categoryValues }
   const dateRanges = { ...state.dateRanges }
