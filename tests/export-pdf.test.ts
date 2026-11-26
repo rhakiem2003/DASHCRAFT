@@ -65,7 +65,7 @@ describe('PDF export', () => {
     // The same compressed PNG is reused on every page.
     expect(text.match(/\/Subtype \/Image/g)).toHaveLength(1)
     expect((streams.match(/\/I\d+ Do/g) ?? [])).toHaveLength(expectedPages)
-    const firstCtm = streams.match(/([\d.]+) 0 0 ([\d.]+) ([\d.]+) ([\d.]+) cm/)
+    const firstCtm = streams.match(/(-?[\d.]+) 0 0 (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) cm/)
     expect(firstCtm).not.toBeNull()
     const [, scaleX, scaleY] = firstCtm!
     expect(Number(scaleX)).toBeCloseTo(pageWidth, 0)
