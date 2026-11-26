@@ -24,6 +24,113 @@ interface GeminiAdviceResponse {
   error?: { message?: string }
 }
 
+type SafePeriodBucket = InsightPeriodAnalysis['buckets'][number] & {
+  delta: number | null
+  changePct: number | null
+}
+
+const MIN_AI_PERIOD_ROWS = 3
+
+/**
+ * Build the period payload sent to Gemini without exposing small-cell values.
+ * A value is included only when at least three rows and three valid metric
+ * values contribute to that period. Deltas require two adjacent eligible periods.
+ */
+export function buildAiSafePeriodSummary(periodAnalysis?: InsightPeriodAnalysis): object | null {
+  if (!periodAnalysis) return null
+
+  const isEligible = (bucket: InsightPeriodAnalysis['buckets'][number]) =>
+    bucket.value !== null
+      && bucket.rows >= MIN_AI_PERIOD_ROWS
+      && bucket.validRows >= MIN_AI_PERIOD_ROWS
+
+  const safeBuckets: SafePeriodBucket[] = []
+  periodAnalysis.buckets.forEach((bucket, index) => {
+    if (!isEligible(bucket)) return
+    const previous = index > 0 ? periodAnalysis.buckets[index - 1] : undefined
+    const previousIsEligible = previous ? isEligible(previous) : false
+    const delta = previousIsEligible ? bucket.value! - previous!.value! : null
+    const changePct = delta !== null && previous?.value !== null && previous?.value !== undefined && previous.value !== 0
+      ? (delta / Math.abs(previous.value)) * 100
+      : null
+    safeBuckets.push({ ...bucket, delta, changePct })
+  })
+
+  const changes = safeBuckets.filter((bucket) => bucket.delta !== null)
+  const increases = changes.filter((bucket) => bucket.delta! > 0)
+  const decreases = changes.filter((bucket) => bucket.delta! < 0)
+  const first = safeBuckets[0]
+  const last = safeBuckets.at(-1)
+  const netChange = first && last && safeBuckets.length > 1 ? last.value! - first.value! : null
+  const netChangePct = netChange !== null && first && first.value !== 0
+    ? (netChange / Math.abs(first.value!)) * 100
+    : null
+  const trend = safeBuckets.length < 2
+    ? 'Belum cukup periode dengan minimal 3 nilai valid untuk membandingkan.'
+    : netChange !== null && netChange > 0 && increases.length >= decreases.length
+      ? 'Cenderung meningkat'
+      : netChange !== null && netChange < 0 && decreases.length >= increases.length
+        ? 'Cenderung menurun'
+        : netChange === 0
+          ? 'Relatif stabil'
+          : 'Berfluktuasi'
+
+  const highest = [...safeBuckets].sort((a, b) => b.value! - a.value!)[0]
+  const lowest = [...safeBuckets].sort((a, b) => a.value! - b.value!)[0]
+  const largestIncrease = [...increases].sort((a, b) => b.delta! - a.delta!)[0]
+  const largestDecrease = [...decreases].sort((a, b) => a.delta! - b.delta!)[0]
+  const selected = safeBuckets.length <= 400
+    ? safeBuckets
+    : Array.from(new Map([
+        ...safeBuckets.slice(0, 6),
+        ...safeBuckets.slice(-6),
+        ...(highest ? [highest] : []),
+        ...(lowest ? [lowest] : []),
+        ...(largestIncrease ? [largestIncrease] : []),
+        ...(largestDecrease ? [largestDecrease] : []),
+      ].map((bucket) => [bucket.key, bucket])).values()).sort((a, b) => a.key.localeCompare(b.key))
+
+  const totalRows = safeBuckets.reduce((total, bucket) => total + bucket.rows, 0)
+  const totalValidRows = safeBuckets.reduce((total, bucket) => total + bucket.validRows, 0)
+  const suppressedPeriodCount = periodAnalysis.buckets.length - safeBuckets.length
+
+  return {
+    grain: periodAnalysis.mode === 'month' ? 'per bulan' : 'per tanggal',
+    range: periodAnalysis.rangeLabel,
+    dateField: periodAnalysis.dateLabel,
+    metric: periodAnalysis.metricLabel,
+    aggregation: periodAnalysis.metricMode === 'average' ? 'rata-rata' : 'total',
+    trend,
+    netChange,
+    netChangePct,
+    highest: highest && { period: highest.label, value: highest.value },
+    lowest: lowest && { period: lowest.label, value: lowest.value },
+    largestIncrease: largestIncrease && { period: largestIncrease.label, delta: largestIncrease.delta },
+    largestDecrease: largestDecrease && { period: largestDecrease.label, delta: largestDecrease.delta },
+    increaseCount: increases.length,
+    decreaseCount: decreases.length,
+    stableCount: changes.length - increases.length - decreases.length,
+    missingPeriodCount: periodAnalysis.missingBucketCount,
+    validValueCoveragePct: totalRows > 0 ? (totalValidRows / totalRows) * 100 : 0,
+    periodsEvaluated: safeBuckets.length,
+    suppressedPeriodCount,
+    periodRowsIncluded: selected.map((bucket) => ({
+      period: bucket.label,
+      value: bucket.value,
+      rows: bucket.rows,
+      validRows: bucket.validRows,
+      coveragePct: bucket.coveragePct,
+      changeFromPrevious: bucket.delta,
+      changePct: bucket.changePct,
+    })),
+    periodRowsNote: suppressedPeriodCount > 0
+      ? suppressedPeriodCount + ' periode dengan kurang dari 3 baris atau kurang dari 3 nilai valid disembunyikan. Jangan menebak nilai periode tersebut.'
+      : selected.length === safeBuckets.length
+        ? 'Semua periode yang memenuhi ambang minimum disertakan.'
+        : 'Semua ' + safeBuckets.length + ' periode yang memenuhi ambang minimum dihitung secara lokal; hanya ' + selected.length + ' periode representatif disertakan untuk membatasi ukuran prompt.',
+  }
+}
+
 export async function requestAiDashboardAdvice(
   dataset: Dataset,
   dashboard: Dashboard,
@@ -64,50 +171,7 @@ export async function requestAiDashboardAdvice(
               : { kind: widget.kind, title: widget.title, hasLabel: Boolean(widget.label?.trim()) },
       ),
     }
-    const periodSummary = periodAnalysis ? (() => {
-      const buckets = periodAnalysis.buckets
-      const selected = buckets.length <= 400
-        ? buckets
-        : Array.from(new Map([
-            ...buckets.slice(0, 6),
-            ...buckets.slice(-6),
-            ...(periodAnalysis.highest ? [periodAnalysis.highest] : []),
-            ...(periodAnalysis.lowest ? [periodAnalysis.lowest] : []),
-            ...(periodAnalysis.largestIncrease ? [periodAnalysis.largestIncrease] : []),
-            ...(periodAnalysis.largestDecrease ? [periodAnalysis.largestDecrease] : []),
-          ].map((bucket) => [bucket.key, bucket])).values()).sort((a, b) => a.key.localeCompare(b.key))
-      return {
-        grain: periodAnalysis.mode === 'month' ? 'per bulan' : 'per tanggal',
-        range: periodAnalysis.rangeLabel,
-        dateField: periodAnalysis.dateLabel,
-        metric: periodAnalysis.metricLabel,
-        aggregation: periodAnalysis.metricMode === 'average' ? 'rata-rata' : 'total',
-        trend: periodAnalysis.trendLabel,
-        netChange: periodAnalysis.netChange,
-        netChangePct: periodAnalysis.netChangePct,
-        highest: periodAnalysis.highest && { period: periodAnalysis.highest.label, value: periodAnalysis.highest.value },
-        lowest: periodAnalysis.lowest && { period: periodAnalysis.lowest.label, value: periodAnalysis.lowest.value },
-        largestIncrease: periodAnalysis.largestIncrease && { period: periodAnalysis.largestIncrease.label, delta: periodAnalysis.largestIncrease.delta },
-        largestDecrease: periodAnalysis.largestDecrease && { period: periodAnalysis.largestDecrease.label, delta: periodAnalysis.largestDecrease.delta },
-        increaseCount: periodAnalysis.increaseCount,
-        decreaseCount: periodAnalysis.decreaseCount,
-        missingPeriodCount: periodAnalysis.missingBucketCount,
-        validValueCoveragePct: periodAnalysis.coveragePct,
-        periodsEvaluated: buckets.length,
-        periodRowsIncluded: selected.map((bucket) => ({
-          period: bucket.label,
-          value: bucket.value,
-          rows: bucket.rows,
-          validRows: bucket.validRows,
-          coveragePct: bucket.coveragePct,
-          changeFromPrevious: bucket.delta,
-          changePct: bucket.changePct,
-        })),
-        periodRowsNote: selected.length === buckets.length
-          ? 'Semua periode disertakan.'
-          : `Semua ${buckets.length} periode dihitung secara lokal; hanya ${selected.length} periode representatif disertakan ke AI untuk membatasi ukuran prompt.`,
-      }
-    })() : null
+    const periodSummary = buildAiSafePeriodSummary(periodAnalysis ?? undefined)
     const body = JSON.stringify({
       systemInstruction: {
         parts: [{
@@ -124,6 +188,7 @@ export async function requestAiDashboardAdvice(
             'Analyse the supplied month/day series: identify meaningful movements, consecutive changes, missing periods, unusual peaks/drops, and whether growth is broad or concentrated when segment data supports it.',
             'Separate measured facts from hypotheses. Do not claim causation. Mention coverage or missing-period limitations before making recommendations.',
             'Do not treat a missing period as a zero-value period. Keep the advice concise and specific to the selected date range.',
+            'Small-cell protection is applied: metric and period aggregates with fewer than 3 valid records are omitted. Do not infer, estimate, or reconstruct suppressed values.',
             '\n\nCurrent dashboard:\n' + JSON.stringify(dashboardSummary),
             '\n\nDataset summary:\n' + JSON.stringify(datasetSummary),
             '\n\nSelected period analysis (aggregated only; no raw transaction rows):\n' + JSON.stringify(periodSummary),
