@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { createWorkerMock, getDocumentMock, workerMock, pdfMock, loadingTaskMock, pageMocks } = vi.hoisted(() => {
+const { createWorkerMock, getDocumentMock, workerMock, loadingTaskMock, pageMocks } = vi.hoisted(() => {
   const words = [
     { text: 'Region', confidence: 96, bbox: { x0: 10, y0: 10 } },
     { text: 'Sales', confidence: 95, bbox: { x0: 100, y0: 10 } },
