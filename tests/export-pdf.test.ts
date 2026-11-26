@@ -57,8 +57,8 @@ describe('PDF export', () => {
     const text = bytes.toString('latin1')
 
     expect(pdf.getNumberOfPages()).toBe(1)
-    expect(text.match(/\\/Subtype \\/Image/g)).toHaveLength(1)
-    const ctm = decodedStreams(bytes).match(/([\\d.]+) 0 0 ([\\d.]+) ([\\d.]+) ([\\d.]+) cm/)
+    expect(text.match(/\/Subtype \/Image/g)).toHaveLength(1)
+    const ctm = decodedStreams(bytes).match(/([\d.]+) 0 0 ([\d.]+) ([\d.]+) ([\d.]+) cm/)
     expect(ctm).not.toBeNull()
     const [, scaleX, scaleY, offsetX, offsetY] = ctm!
     expect(Number(scaleX)).toBeCloseTo(Number(scaleY), 1)
@@ -70,7 +70,7 @@ describe('PDF export', () => {
     const pdf = await createDashboardPdf(dataUrl, WIDTH, HEIGHT, 'mobile')
     const bytes = Buffer.from(pdf.output('arraybuffer'))
     const text = bytes.toString('latin1')
-    const ctm = decodedStreams(bytes).match(/([\\d.]+) 0 0 ([\\d.]+) ([\\d.]+) ([\\d.]+) cm/)
+    const ctm = decodedStreams(bytes).match(/([\d.]+) 0 0 ([\d.]+) ([\d.]+) ([\d.]+) cm/)
     expect(ctm).not.toBeNull()
     const [, scaleX, scaleY, offsetX, offsetY] = ctm!
     expect(pdf.internal.pageSize.getWidth()).toBeLessThan(pdf.internal.pageSize.getHeight())
