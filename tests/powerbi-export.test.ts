@@ -241,6 +241,66 @@ describe('Power BI PBIP export', () => {
     expect(exportedTargetBar?.visual.visualType).toBe('barChart')
   })
 
+  it('keeps count charts without value fields and reports unsupported target roles accurately', () => {
+    const countChart = {
+      id: 'count-by-month',
+      kind: 'chart' as const,
+      title: 'Orders per Month',
+      visible: true,
+      order: 0,
+      chartType: 'column' as const,
+      categoryFieldId: 'date',
+      aggregation: 'count' as const,
+      dateGroup: 'month' as const,
+      sort: 'descending' as const,
+      limit: 6,
+    }
+    const targetScatter = {
+      id: 'target-scatter',
+      kind: 'chart' as const,
+      title: 'Target Scatter',
+      visible: true,
+      order: 1,
+      chartType: 'scatter' as const,
+      categoryFieldId: 'region',
+      valueFieldId: 'revenue',
+      secondaryValueFieldId: 'cost',
+      aggregation: 'sum' as const,
+      secondaryAggregation: 'sum' as const,
+      dateGroup: 'month' as const,
+      sort: 'none' as const,
+      limit: 10,
+      comparisonType: 'target' as const,
+      comparisonValue: 100,
+    }
+    const targetTable = {
+      ...targetScatter,
+      id: 'target-table',
+      title: 'Target Table',
+      chartType: 'table' as const,
+    }
+    const targetHeatmap = {
+      ...targetScatter,
+      id: 'target-heatmap',
+      title: 'Target Heatmap',
+      chartType: 'heatmap' as const,
+      seriesFieldId: 'customer',
+    }
+    const compatibilityDashboard: Dashboard = {
+      ...dashboard,
+      widgets: [countChart, targetScatter, targetTable, targetHeatmap],
+    }
+
+    const warnings = buildPowerBiExportWarnings(compatibilityDashboard, dataset)
+    expect(warnings.some((warning) => warning.includes('Orders per Month') && warning.includes('field nilai'))).toBe(false)
+    expect(warnings.some((warning) => warning.includes('Pengelompokan tanggal month') && warning.includes('Orders per Month'))).toBe(true)
+    expect(warnings.some((warning) => warning.includes('sort dan Top-N') && warning.includes('Orders per Month'))).toBe(true)
+    expect(warnings.some((warning) => warning.includes('Target Scatter') && warning.includes('tidak diekspor'))).toBe(true)
+    expect(warnings.some((warning) => warning.includes('Target Table') && warning.includes('tidak diekspor'))).toBe(true)
+    expect(warnings.some((warning) => warning.includes('Target Heatmap') && warning.includes('tidak diekspor'))).toBe(true)
+    expect(warnings.some((warning) => warning.includes('Target Scatter') && warning.includes('seri measure tambahan'))).toBe(false)
+  })
+
   it('embeds the source rows in Power Query as UTF-8 Base64 CSV', () => {
     const entries = buildPowerBiProjectEntries(dashboard, dataset)
     const model = findEntry(entries, 'tables/Dataset.tmdl')
