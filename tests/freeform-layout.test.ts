@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DashboardWidget, FreeformPos } from '@/domain/dashboard.types'
-import { ensureFreeformPositions, findFreeformAlignment, getFreeformCanvasHeight, snapFreeformToGrid, stackFreeformWidgetsForMobile, canFitFreeformDashboard, applyFreeformPreset } from '@/services/freeform-layout.service'
+import { areWidgetSnapshotsEqual, ensureFreeformPositions, findFreeformAlignment, getFreeformCanvasHeight, snapFreeformToGrid, stackFreeformWidgetsForMobile, canFitFreeformDashboard, applyFreeformPreset } from '@/services/freeform-layout.service'
 
 function kpi(id: string, freeformPos?: FreeformPos): DashboardWidget {
   return {
@@ -17,6 +17,16 @@ function chart(id: string, freeformPos?: FreeformPos, chartType: 'bar' | 'heatma
 }
 
 describe('freeform-layout.service', () => {
+  it('compares the entire widget snapshot so same-ID content and position edits are preserved by undo', () => {
+    const initial = [chart('chart-1', { x: 20, y: 20, w: 360, h: 280 })]
+    const titleEdited = [{ ...initial[0]!, title: 'Penjualan per Bulan' }]
+    const moved = [{ ...initial[0]!, freeformPos: { x: 100, y: 40, w: 360, h: 280 } }]
+
+    expect(areWidgetSnapshotsEqual(initial, structuredClone(initial))).toBe(true)
+    expect(areWidgetSnapshotsEqual(initial, titleEdited)).toBe(false)
+    expect(areWidgetSnapshotsEqual(initial, moved)).toBe(false)
+  })
+
   it('uses the three-column dashboard default with independently stacked cards', () => {
     const positioned = ensureFreeformPositions([kpi('kpi-1'), chart('chart-1'), chart('chart-2')])
     expect(positioned.map((widget) => widget.freeformPos)).toEqual([
