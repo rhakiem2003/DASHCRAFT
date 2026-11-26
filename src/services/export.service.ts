@@ -157,7 +157,25 @@ export async function createDashboardPdf(
   if (!(width > 0) || !(height > 0) || !Number.isFinite(width / height)) {
     throw new Error('Ukuran gambar dashboard tidak valid.')
   }
-  pdf.addImage(dataUrl, 'PNG', 0, 0, pageWidth, pageHeight)
+  // Keep the screenshot's aspect ratio. A tall Freeform dashboard is
+  // rendered at full page width and split vertically across A4 pages; this
+  // avoids squeezing every widget into one unreadably small page.
+  const imageHeight = height * (pageWidth / width)
+  const pageCount = Math.max(1, Math.ceil(imageHeight / pageHeight))
+  const topOffset = imageHeight < pageHeight ? (pageHeight - imageHeight) / 2 : 0
+  for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
+    if (pageIndex > 0) pdf.addPage()
+    pdf.addImage(
+      dataUrl,
+      'PNG',
+      0,
+      topOffset - pageIndex * pageHeight,
+      pageWidth,
+      imageHeight,
+      'dashcraft-dashboard-capture',
+      'FAST',
+    )
+  }
 
   return pdf
 }
