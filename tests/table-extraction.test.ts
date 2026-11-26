@@ -68,6 +68,8 @@ describe('PDF table OCR resources', () => {
 
     expect(candidates).toHaveLength(2)
     expect(candidates.map((candidate) => candidate.page)).toEqual([1, 2])
+    expect(candidates[0]?.columns).toEqual(['Region', 'Sales'])
+    expect(candidates[0]?.rows).toEqual([['Jakarta', '120']])
     expect(candidates.every((candidate) => candidate.warnings?.some((warning) => warning.includes('OCR was used')))).toBe(true)
     expect(createWorkerMock).toHaveBeenCalledTimes(1)
     expect(workerMock.recognize).toHaveBeenCalledTimes(2)
