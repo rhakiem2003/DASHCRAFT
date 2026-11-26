@@ -712,7 +712,7 @@ export async function buildAiSafeDatasetSummary(dataset: Dataset, signal?: Abort
   }
 
   return {
-    rowCount: dataset.rows.length,
+    rowCount: dataset.rows.length >= MIN_AI_AGGREGATE_ROWS ? dataset.rows.length : undefined,
     columnCount: columns.length,
     columns: columns.map((column, index) => {
       const stats = accumulators[index]!
