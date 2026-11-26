@@ -415,6 +415,24 @@ describe('buildInsightSlides', () => {
       expect(existsSync(fileName)).toBe(true)
       expect(statSync(fileName).size).toBeGreaterThan(5000)
       expect(readFileSync(fileName).subarray(0, 2).toString('ascii')).toBe('PK')
+
+      const zip = await JSZip.loadAsync(readFileSync(fileName))
+      const slideEntries = Object.values(zip.files).filter((entry) =>
+        entry.name.startsWith('ppt/slides/slide') && entry.name.endsWith('.xml'),
+      )
+      const slideXml = await Promise.all(slideEntries.map((entry) => entry.async('string')))
+      const periodSlideXml = slideXml.find((xml) => xml.includes('PERBANDINGAN PERIODE'))
+      expect(periodSlideXml).toBeTruthy()
+      expect(periodSlideXml).toContain('<a:tbl>')
+
+      const notesEntries = Object.values(zip.files).filter((entry) =>
+        entry.name.startsWith('ppt/notesSlides/notesSlide') && entry.name.endsWith('.xml'),
+      )
+      expect(notesEntries.length).toBeGreaterThan(0)
+      const speakerNotes = (await Promise.all(notesEntries.map((entry) => entry.async('string')))).join('\n')
+      expect(speakerNotes).toContain('deck.csv')
+      expect(speakerNotes).toContain('Sumber data:')
+      expect(speakerNotes).toContain('Baris sumber')
     } finally {
       if (existsSync(fileName)) unlinkSync(fileName)
     }
