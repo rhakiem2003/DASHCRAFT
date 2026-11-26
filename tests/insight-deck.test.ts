@@ -405,7 +405,7 @@ describe('buildInsightSlides', () => {
       },
       onFilterSelect: () => undefined,
       kpis: exportDashboard.widgets.filter((widget) => widget.kind === 'kpi' && widget.visible),
-      activeFilterCount: 0,
+      activeFilterCount: 1,
       totalSlides: exportSlides.length,
       totalFindings: exportSlides.filter((slide) => slide.kind === 'finding').length,
       onStart: () => undefined,
