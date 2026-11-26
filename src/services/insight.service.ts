@@ -626,6 +626,7 @@ export function buildAutoInsights(dataset: Dataset): string[] {
 
 const MAX_AI_SUMMARY_CATEGORIES = 64
 const MAX_AI_CATEGORY_LABEL_LENGTH = 80
+const MIN_AI_AGGREGATE_ROWS = 3
 const AI_SUMMARY_CHUNK_SIZE = 4000
 
 interface AiColumnAccumulator {
@@ -636,6 +637,7 @@ interface AiColumnAccumulator {
   categoryCounts: Map<string, number> | null
   dateMin: number
   dateMax: number
+  dateCount: number
 }
 
 /**
@@ -656,6 +658,7 @@ export async function buildAiSafeDatasetSummary(dataset: Dataset, signal?: Abort
         : null,
     dateMin: Number.POSITIVE_INFINITY,
     dateMax: Number.NEGATIVE_INFINITY,
+    dateCount: 0,
   }))
 
   for (let start = 0; start < dataset.rows.length; start += AI_SUMMARY_CHUNK_SIZE) {
@@ -680,6 +683,7 @@ export async function buildAiSafeDatasetSummary(dataset: Dataset, signal?: Abort
           if (!date) continue
           stats.dateMin = Math.min(stats.dateMin, date.getTime())
           stats.dateMax = Math.max(stats.dateMax, date.getTime())
+          stats.dateCount += 1
         } else if (stats.categoryCounts) {
           const label = getCategoryLabel(row[column.id])
           if (!label || label.length > MAX_AI_CATEGORY_LABEL_LENGTH) continue
@@ -707,9 +711,10 @@ export async function buildAiSafeDatasetSummary(dataset: Dataset, signal?: Abort
       return {
         name: column.displayName,
         type: column.type,
-        emptyCount: column.nullCount,
-        distinctCount: column.distinctCount,
-        numeric: stats.numericCount
+        // Suppress exact low-count metadata to reduce single-record disclosure.
+        emptyCount: column.nullCount >= MIN_AI_AGGREGATE_ROWS ? column.nullCount : undefined,
+        distinctCount: column.distinctCount >= MIN_AI_AGGREGATE_ROWS ? column.distinctCount : undefined,
+        numeric: stats.numericCount >= MIN_AI_AGGREGATE_ROWS
           ? {
               sum: stats.numericSum,
               average: stats.numericSum / stats.numericCount,
@@ -719,11 +724,12 @@ export async function buildAiSafeDatasetSummary(dataset: Dataset, signal?: Abort
           : undefined,
         topCategories: stats.categoryCounts
           ? [...stats.categoryCounts]
+              .filter(([, count]) => count >= MIN_AI_AGGREGATE_ROWS)
               .sort((a, b) => b[1] - a[1])
               .slice(0, 8)
               .map(([label, count]) => ({ label, count }))
           : undefined,
-        dateRange: Number.isFinite(stats.dateMin)
+        dateRange: stats.dateCount >= MIN_AI_AGGREGATE_ROWS
           ? {
               start: new Date(stats.dateMin).toISOString().slice(0, 10),
               end: new Date(stats.dateMax).toISOString().slice(0, 10),
@@ -732,5 +738,6 @@ export async function buildAiSafeDatasetSummary(dataset: Dataset, signal?: Abort
       }
     }),
     warningCount: dataset.warnings.length,
+    privacyNote: 'Statistik numerik, label kategori, dan rentang tanggal dengan kurang dari 3 catatan valid disembunyikan. Jangan menebak nilai yang tidak disertakan.',
   }
 }
