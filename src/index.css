@@ -944,7 +944,7 @@
 .dashboard-workspace-sidebar-right {
   left: auto;
   right: 0;
-  transform: translateX(calc(100% - 36px));
+  transform: translateX(100%);
 }
 .dashboard-workspace-sidebar-right .dashboard-workspace-sidebar-surface {
   border-radius: 14px 0 0 14px;
