@@ -59,7 +59,7 @@ export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filter
     if (!apiKey) return
     setBusy(true)
     setError('')
-    setAiAdvice('')
+    // Keep the last successful advice visible until a replacement succeeds.
     // Let React paint the loading state before local aggregation starts.
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
     try {
