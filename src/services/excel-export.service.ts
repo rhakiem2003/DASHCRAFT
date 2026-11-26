@@ -63,6 +63,71 @@ function uniqueTableHeaders(columns: DatasetColumn[]): string[] {
   })
 }
 
+function uniqueHelperHeader(headers: string[], base: string): string {
+  const used = new Set(headers.map((header) => header.toLocaleLowerCase()))
+  let candidate = base
+  let suffix = 2
+  while (used.has(candidate.toLocaleLowerCase())) {
+    candidate = base + '_' + suffix++
+  }
+  return candidate
+}
+
+function needsExcelRowCountHelper(dashboard: Dashboard, dataset: Dataset): boolean {
+  return dashboard.widgets.some((widget) =>
+    widget.visible
+    && widget.kind === 'chart'
+    && widget.aggregation === 'count'
+    && dataset.columns.some((column) => column.id === widget.categoryFieldId),
+  )
+}
+
+export function buildExcelExportNotes(dashboard: Dashboard, dataset: Dataset): string[][] {
+  const hasCountHelper = needsExcelRowCountHelper(dashboard, dataset)
+  const rows: string[][] = [
+    ['DASHCRAFT — Catatan kompatibilitas ekspor Excel'],
+    ['Area', 'Catatan'],
+    ['Data', hasCountHelper
+      ? 'Sheet Data memuat seluruh baris sumber. Kolom helper internal untuk PivotTable Count disembunyikan dan bernilai 1 pada setiap record.'
+      : 'Sheet Data memuat seluruh baris sumber dengan tipe data dan header yang digunakan workbook.'],
+    ['Pivot', 'Ringkasan di sheet Pivot adalah tabel statis yang dihitung dari baris terfilter pada saat ekspor. Mengubah Data atau filter di Excel tidak memperbarui ringkasan statis ini.'],
+    ['PivotTable native', 'PivotTable native, bila didukung, mengambil seluruh baris dari sheet Data dan dapat diperbarui di Excel. Filter DASHCRAFT yang aktif tidak diterapkan ke PivotTable native.'],
+    ['Dashboard', 'Sheet Dashboard memuat gambar snapshot statis dan catatan pilihan filter. Gambar tidak berubah saat PivotTable atau Data diedit.'],
+    ['Visual interaktif', 'File XLSX tidak membuat PivotChart, slicer, atau timeline native. Untuk dashboard live Excel, gunakan ekspor .xlsm starter dan impor module .bas terpisah.'],
+    ['Kompatibilitas', 'PivotTable native memakai satu field kategori dan satu measure. Series tambahan, overlay perbandingan, serta beberapa pengaturan visual hanya ada pada ringkasan statis atau tidak ikut direplikasi.'],
+  ]
+
+  const columns = new Map(dataset.columns.map((column) => [column.id, column]))
+  const visibleCharts = dashboard.widgets.filter(
+    (widget): widget is ChartWidgetConfig => widget.visible && widget.kind === 'chart',
+  )
+  if (visibleCharts.some((widget) => widget.aggregation === 'distinctCount')) {
+    rows.push(['Distinct count', 'Agregasi nilai unik tidak dibuat sebagai PivotTable native karena memerlukan Excel Data Model. Nilai unik tetap dihitung pada ringkasan Pivot statis.'])
+  }
+  if (visibleCharts.some((widget) => widget.seriesFieldId)) {
+    rows.push(['Series', 'Field series tidak ditambahkan sebagai field kolom pada PivotTable native. Rincian kategori × series tersedia pada ringkasan Pivot statis.'])
+  }
+  if (visibleCharts.some((widget) => widget.chartType === 'histogram')) {
+    rows.push(['Histogram', 'Ringkasan Pivot statis menggunakan bin histogram. PivotTable native, bila dibuat, menggunakan nilai kategori sumber dan bukan bin histogram.'])
+  }
+  if (visibleCharts.some((widget) => {
+    const category = widget.categoryFieldId ? columns.get(widget.categoryFieldId) : undefined
+    return category?.type === 'date' && widget.dateGroup !== 'day'
+  })) {
+    rows.push(['Date grouping', 'Pengelompokan bulan/tahun diterapkan pada ringkasan statis. PivotTable native menggunakan nilai tanggal sumber dan mungkin memerlukan pengelompokan manual di Excel.'])
+  }
+  if (visibleCharts.some((widget) => widget.sort !== 'none' || widget.limit > 0)) {
+    rows.push(['Sort dan Top-N', 'Sort dan limit kategori diterapkan pada ringkasan Pivot statis. PivotTable native mengikuti urutan dan filter yang ditentukan Excel.'])
+  }
+  if (visibleCharts.some((widget) => widget.comparisonType && widget.comparisonType !== 'none')) {
+    rows.push(['Comparison', 'Overlay target/segment/category tidak dibuat sebagai kalkulasi pada PivotTable native. Periksa ringkasan Pivot statis untuk perbandingan yang didukung.'])
+  }
+  if (visibleCharts.some((widget) => widget.aggregation === 'count')) {
+    rows.push(['Count', 'Chart Count menggunakan kolom helper tersembunyi berisi 1 per record agar PivotTable native menghitung jumlah baris secara konsisten, termasuk saat kolom bisnis memiliki nilai kosong.'])
+  }
+  return rows
+}
+
 function textPart(entries: ZipEntry[], path: string): string {
   const entry = entries.find((item) => item.path === path)
   if (!entry || typeof entry.content !== 'string') throw new Error(`XLSX entry ${path} is missing or not text.`)
@@ -358,11 +423,11 @@ function addPivotTableParts(
     && widget.kind === 'chart'
     && widget.aggregation !== 'distinctCount'
     && dataset.columns.some((column) => column.id === widget.categoryFieldId)
-    && dataset.columns.some((column) => column.id === widget.valueFieldId),
+    && (widget.aggregation === 'count' || dataset.columns.some((column) => column.id === widget.valueFieldId)),
   )
   if (charts.length === 0) return
 
-  const cacheDefinition = generatePivotCacheDefinition(dataset.columns.length, headers, dataRange)
+  const cacheDefinition = generatePivotCacheDefinition(headers.length, headers, dataRange)
   entries.push({ path: 'xl/pivotCache/pivotCacheDefinition1.xml', content: cacheDefinition })
 
   const pivotSheetPath = 'xl/worksheets/sheet2.xml'
@@ -376,7 +441,9 @@ function addPivotTableParts(
   charts.forEach((widget, index) => {
     const tableId = index + 1
     const categoryIdx = dataset.columns.findIndex((column) => column.id === widget.categoryFieldId)
-    const valueIdx = dataset.columns.findIndex((column) => column.id === widget.valueFieldId)
+    const valueIdx = widget.aggregation === 'count'
+      ? dataset.columns.length
+      : dataset.columns.findIndex((column) => column.id === widget.valueFieldId)
     const locationStart = pivotStartRow + index * 10
     const locationRef = 'A' + locationStart + ':B' + (locationStart + 7)
     const pivotName = 'DashcraftPivot' + tableId
@@ -460,12 +527,24 @@ export function buildDashboardExcelBlob(
     Company: 'DASHCRAFT',
   }
 
-  const headers = uniqueTableHeaders(dataset.columns)
+  const sourceHeaders = uniqueTableHeaders(dataset.columns)
+  const hasCountPivotHelper = needsExcelRowCountHelper(dashboard, dataset)
+  const rowCountHeader = hasCountPivotHelper ? uniqueHelperHeader(sourceHeaders, 'DC_Row_Count') : undefined
+  const headers = rowCountHeader ? [...sourceHeaders, rowCountHeader] : sourceHeaders
   const dataRows: ExcelCell[][] = [
     headers,
-    ...dataset.rows.map((row) => dataset.columns.map((column) => excelCell(row[column.id], column))),
+    ...dataset.rows.map((row) => [
+      ...dataset.columns.map((column) => excelCell(row[column.id], column)),
+      ...(rowCountHeader ? [1] : []),
+    ]),
   ]
-  const dataSheet = sheetFromRows(dataRows, headers.map((header) => Math.min(32, Math.max(12, header.length + 2))))
+  const dataSheet = sheetFromRows(dataRows, [
+    ...sourceHeaders.map((header) => Math.min(32, Math.max(12, header.length + 2))),
+    ...(rowCountHeader ? [4] : []),
+  ])
+  if (rowCountHeader && dataSheet['!cols']) {
+    dataSheet['!cols'][sourceHeaders.length] = { wch: 4, hidden: true }
+  }
   dataset.columns.forEach((column, index) => {
     if (column.type === 'date') setColumnNumberFormat(dataSheet, index, 1, dataRows.length - 1, 'dd/mm/yyyy')
     if (column.type === 'number') setColumnNumberFormat(dataSheet, index, 1, dataRows.length - 1, '#,##0.##')
@@ -498,6 +577,10 @@ export function buildDashboardExcelBlob(
   const snapshotAnchorRow = dashboardRows.length + 1
   const dashboardSheet = sheetFromRows(dashboardRows, [30, 24, 24, 20, 24, 18])
   XLSX.utils.book_append_sheet(workbook, dashboardSheet, 'Dashboard')
+
+  const noteRows = buildExcelExportNotes(dashboard, dataset)
+  const noteSheet = sheetFromRows(noteRows, [24, 110])
+  XLSX.utils.book_append_sheet(workbook, noteSheet, 'Catatan Ekspor')
 
   const bytes = XLSX.write(workbook, { bookType: 'xlsx', type: 'array', compression: false }) as ArrayBuffer
   const entries = readStoredZip(new Uint8Array(bytes))
