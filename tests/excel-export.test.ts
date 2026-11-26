@@ -96,6 +96,8 @@ describe('Excel workbook export', () => {
   it('creates Data, Pivot and Dashboard worksheets', async () => {
     const workbook = await readWorkbook()
     expect(workbook.SheetNames).toEqual(['Data', 'Pivot', 'Dashboard', 'Catatan Ekspor'])
+    const notes = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets['Catatan Ekspor'], { header: 1 })
+    expect(notes.some((row) => row[0] === 'Data' && String(row[1]).includes('helper'))).toBe(false)
   })
 
   it('exports the full source dataset and keeps numeric values numeric', async () => {
