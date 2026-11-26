@@ -83,10 +83,13 @@ function needsExcelRowCountHelper(dashboard: Dashboard, dataset: Dataset): boole
 }
 
 export function buildExcelExportNotes(dashboard: Dashboard, dataset: Dataset): string[][] {
+  const hasCountHelper = needsExcelRowCountHelper(dashboard, dataset)
   const rows: string[][] = [
     ['DASHCRAFT — Catatan kompatibilitas ekspor Excel'],
     ['Area', 'Catatan'],
-    ['Data', 'Sheet Data memuat seluruh baris sumber. Kolom helper internal untuk PivotTable Count disembunyikan dan bernilai 1 pada setiap record.'],
+    ['Data', hasCountHelper
+      ? 'Sheet Data memuat seluruh baris sumber. Kolom helper internal untuk PivotTable Count disembunyikan dan bernilai 1 pada setiap record.'
+      : 'Sheet Data memuat seluruh baris sumber dengan tipe data dan header yang digunakan workbook.'],
     ['Pivot', 'Ringkasan di sheet Pivot adalah tabel statis yang dihitung dari baris terfilter pada saat ekspor. Mengubah Data atau filter di Excel tidak memperbarui ringkasan statis ini.'],
     ['PivotTable native', 'PivotTable native, bila didukung, mengambil seluruh baris dari sheet Data dan dapat diperbarui di Excel. Filter DASHCRAFT yang aktif tidak diterapkan ke PivotTable native.'],
     ['Dashboard', 'Sheet Dashboard memuat gambar snapshot statis dan catatan pilihan filter. Gambar tidak berubah saat PivotTable atau Data diedit.'],
@@ -119,11 +122,8 @@ export function buildExcelExportNotes(dashboard: Dashboard, dataset: Dataset): s
   if (visibleCharts.some((widget) => widget.comparisonType && widget.comparisonType !== 'none')) {
     rows.push(['Comparison', 'Overlay target/segment/category tidak dibuat sebagai kalkulasi pada PivotTable native. Periksa ringkasan Pivot statis untuk perbandingan yang didukung.'])
   }
-  if (visibleCharts.some((widget) =>
-    widget.aggregation === 'count'
-    && !dataset.columns.some((column) => column.id === widget.valueFieldId),
-  )) {
-    rows.push(['Count', 'Chart Count tanpa value field menggunakan kolom helper tersembunyi untuk menjaga hitungan jumlah baris pada PivotTable native.'])
+  if (visibleCharts.some((widget) => widget.aggregation === 'count')) {
+    rows.push(['Count', 'Chart Count menggunakan kolom helper tersembunyi berisi 1 per record agar PivotTable native menghitung jumlah baris secara konsisten, termasuk saat kolom bisnis memiliki nilai kosong.'])
   }
   return rows
 }
