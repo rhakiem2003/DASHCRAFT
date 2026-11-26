@@ -12,6 +12,9 @@ const PRESETS: BentoPresetId[] = ['default', 'besar-kiri', 'besar-kanan', 'besar
 const STREAM_TIMEOUT_MS = 90_000
 const STREAM_STALL_MS = 35_000
 const MAX_TRANSIENT_RETRIES = 1
+const MAX_PLAN_CHARTS = 5
+const MAX_PLAN_KPIS = 2
+const MAX_PLAN_WIDGET_CANDIDATES = 50
 
 export interface AiGenerateProgress {
   receivedChars: number
@@ -291,14 +294,20 @@ export function buildDashboardFromPlan(plan: Record<string, unknown>, dataset: D
   const rawWidgets = Array.isArray(plan.widgets) ? plan.widgets : []
   const columns = dataset.columns
   const built: DashboardWidget[] = []
-  let skipped = 0
+  const candidates = rawWidgets.slice(0, MAX_PLAN_WIDGET_CANDIDATES)
+  let skipped = rawWidgets.length - candidates.length
   let chartIndex = 0
+  let acceptedCharts = 0
+  let acceptedKpis = 0
   const preset = PRESETS.includes(plan.layoutPreset as BentoPresetId) ? (plan.layoutPreset as BentoPresetId) : 'default'
 
-  rawWidgets.forEach((raw, index) => {
+  candidates.forEach((raw, index) => {
     if (!raw || typeof raw !== 'object') { skipped += 1; return }
     const record = raw as Record<string, unknown>
-    const kind = record.kind === 'kpi' ? 'kpi' : 'chart'
+    if (record.kind !== 'kpi' && record.kind !== 'chart') { skipped += 1; return }
+    const kind = record.kind
+    if (kind === 'chart' && acceptedCharts >= MAX_PLAN_CHARTS) { skipped += 1; return }
+    if (kind === 'kpi' && acceptedKpis >= MAX_PLAN_KPIS) { skipped += 1; return }
     // AI-generated count KPIs without a field represent row count; keep row count as metadata, not a visual.
     if (kind === 'kpi' && record.metric === 'count' && (typeof record.fieldId !== 'string' || !record.fieldId)) {
       skipped += 1
@@ -310,7 +319,12 @@ export function buildDashboardFromPlan(plan: Record<string, unknown>, dataset: D
     const result = applyWidgetJson(JSON.stringify({ ...record, kind }), current, columns)
     if (!result.ok) { skipped += 1; return }
     const span = sanitizeBentoSpan(record.span) ?? presetSpanFor(kind, chartIndex, preset)
-    if (kind === 'chart') chartIndex += 1
+    if (kind === 'chart') {
+      chartIndex += 1
+      acceptedCharts += 1
+    } else {
+      acceptedKpis += 1
+    }
     built.push({ ...result.widget, span })
   })
 
