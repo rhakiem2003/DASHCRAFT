@@ -307,23 +307,40 @@ function addEditableTable(slide: pptxgen.Slide, labels: string[], series: Array<
   const headers = ['Kategori', ...series.map((item) => item.name)]
   const rowData = labels.slice(0, maxRows).map((label, index) => [label, ...series.map((item) => item.values[index] === null || item.values[index] === undefined ? '—' : formatNumber(item.values[index]!))])
   const rows = [headers, ...rowData]
-  const colW = w / Math.max(1, headers.length)
-  const rowH = h / Math.max(1, rows.length)
-  rows.forEach((row, rowIndex) => row.forEach((cell, colIndex) => {
-    const cx = x + colIndex * colW
-    const cy = y + rowIndex * rowH
-    slide.addShape('rect', {
-      x: cx, y: cy, w: colW, h: rowH,
+  const columnWidth = w / Math.max(1, headers.length)
+  const rowHeight = h / Math.max(1, rows.length)
+  const border = { type: 'solid' as const, color: hex(blend(theme.text, theme.card, 0.86)), pt: 0.5 }
+  const tableRows = rows.map((row, rowIndex) => row.map((cell, colIndex) => ({
+    text: String(cell),
+    options: {
       fill: { color: hex(rowIndex === 0 ? blend(theme.card, theme.accent, 0.12) : theme.card) },
-      line: { color: hex(blend(theme.text, theme.card, 0.86)), width: 0.5 },
-    })
-    slide.addText(String(cell), {
-      x: cx + 0.08, y: cy + 0.025, w: colW - 0.16, h: rowH - 0.05,
-      fontFace: FONT_BODY, fontSize: rowIndex === 0 ? 8 : 8.5,
-      bold: rowIndex === 0, color: hex(theme.text), margin: 0,
-      valign: 'middle', fit: 'shrink',
-    })
-  }))
+      color: hex(theme.text),
+      fontFace: FONT_BODY,
+      fontSize: rowIndex === 0 ? 8 : 8.5,
+      bold: rowIndex === 0,
+      align: colIndex === 0 ? 'left' as const : 'right' as const,
+      valign: 'middle' as const,
+      margin: [0.025, 0.08, 0.025, 0.08] as [number, number, number, number],
+      border,
+      breakLine: false,
+    },
+  })))
+
+  // Native PowerPoint table object: users can select/edit cells in PowerPoint
+  // instead of having to modify a grid of independent rectangles and textboxes.
+  slide.addTable(tableRows, {
+    x, y, w, h,
+    colW: Array(headers.length).fill(columnWidth),
+    rowH: Array(rows.length).fill(rowHeight),
+    fontFace: FONT_BODY,
+    fontSize: 8.5,
+    color: hex(theme.text),
+    fill: { color: hex(theme.card) },
+    border,
+    margin: [0.025, 0.08, 0.025, 0.08],
+    valign: 'middle',
+    autoPage: false,
+  })
 }
 
 function addPeriodAnalysisPage(
