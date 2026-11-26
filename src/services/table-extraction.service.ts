@@ -161,8 +161,8 @@ function groupWordsIntoRows(words: Array<{ text: string; x: number; y: number }>
     const cells: string[] = []
     let lastX: number | null = null
     for (const word of line.words.sort((a, b) => a.x - b.x)) {
-      if (lastX === null || word.x - lastX < 36) cells[cells.length - 1] = `${cells.at(-1) ?? ''} ${word.text}`.trim()
-      else cells.push(word.text)
+      if (lastX === null || word.x - lastX >= 36) cells.push(word.text)
+      else cells[cells.length - 1] = `${cells.at(-1) ?? ''} ${word.text}`.trim()
       lastX = word.x
     }
     return cells
