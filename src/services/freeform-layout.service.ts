@@ -13,6 +13,17 @@ const CANVAS_GUTTER = 20
 export function areWidgetSnapshotsEqual(left: DashboardWidget[], right: DashboardWidget[]): boolean {
   return JSON.stringify(left) === JSON.stringify(right)
 }
+
+export function appendWidgetHistoryCheckpoint(
+  history: DashboardWidget[][],
+  historyIndex: number,
+  snapshot: DashboardWidget[],
+): { history: DashboardWidget[][]; index: number } {
+  const current = history[historyIndex] ?? []
+  if (areWidgetSnapshotsEqual(current, snapshot)) return { history, index: historyIndex }
+  const nextHistory = [...history.slice(0, historyIndex + 1), snapshot]
+  return { history: nextHistory, index: nextHistory.length - 1 }
+}
 const WIDGET_GAP = 20
 
 /**
