@@ -283,6 +283,71 @@ describe('buildInsightSlides', () => {
     expect(driverSlides.some((slide) => slide.kind === 'finding' && slide.text.includes('Laptop memiliki nilai') && slide.label === 'Laptop · Top')).toBe(true)
   })
 
+  it('attributes a net decline to declining segments instead of a growing offset segment', () => {
+    const driverColumns: DatasetColumn[] = [
+      { id: 'date', originalName: 'Order Date', displayName: 'Tanggal Order', type: 'date', nullCount: 0, distinctCount: 12, sampleValues: [], inferenceConfidence: 1, typeMismatchCount: 0 },
+      { id: 'orderId', originalName: 'Order ID', displayName: 'ID Order', type: 'text', nullCount: 0, distinctCount: 60, sampleValues: [], inferenceConfidence: 1, typeMismatchCount: 0 },
+      { id: 'category', originalName: 'Category', displayName: 'Kategori', type: 'text', nullCount: 0, distinctCount: 2, sampleValues: ['A', 'B'], inferenceConfidence: 1, typeMismatchCount: 0 },
+      { id: 'sales', originalName: 'Sales', displayName: 'Sales', type: 'number', nullCount: 0, distinctCount: 3, sampleValues: [50, 80, 100], inferenceConfidence: 1, typeMismatchCount: 0 },
+    ]
+    const driverRows = Array.from({ length: 60 }, (_, index) => {
+      const month = Math.floor(index / 5) + 1
+      const rowInMonth = index % 5
+      const isSecondHalf = month >= 7
+      const isGrowingSegment = isSecondHalf ? rowInMonth < 4 : rowInMonth < 3
+      const category = isGrowingSegment ? 'A' : 'B'
+      return {
+        date: `2025-${String(month).padStart(2, '0')}-15`,
+        orderId: `ORD-${String(index + 1).padStart(3, '0')}`,
+        category,
+        sales: isSecondHalf ? (isGrowingSegment ? 80 : 50) : 100,
+      }
+    })
+    const driverDataset: Dataset = {
+      ...dataset,
+      rowCount: driverRows.length,
+      columns: driverColumns,
+      rows: driverRows,
+    }
+
+    const insights = buildAutoInsights(driverDataset)
+    const total = insights[0] ?? ''
+    const categoryInsight = insights.find((insight) => insight.includes('Kategori: B mengalami penurunan terbesar'))
+
+    expect(total).toContain('Penjualan Sales turun 26%')
+    expect(categoryInsight).toContain('Kategori: B mengalami penurunan terbesar sebesar 900')
+    expect(categoryInsight).toContain('Penahan penurunan terbesar: A naik 120')
+    expect(categoryInsight).toContain('Label Kategori tersedia pada')
+    expect(categoryInsight).not.toContain('A menjadi pendorong kenaikan terbesar')
+  })
+
+  it('labels unit-price monthly averages correctly and keeps months without valid metrics visible in coverage', () => {
+    const priceColumns: DatasetColumn[] = [
+      { id: 'date', originalName: 'Order Date', displayName: 'Tanggal Order', type: 'date', nullCount: 0, distinctCount: 4, sampleValues: [], inferenceConfidence: 1, typeMismatchCount: 0 },
+      { id: 'price', originalName: 'Unit Price', displayName: 'Harga Satuan', type: 'number', nullCount: 1, distinctCount: 3, sampleValues: [10, 20, 30], inferenceConfidence: 1, typeMismatchCount: 0 },
+    ]
+    const priceRows = [
+      { date: '2025-01-15', price: 10 },
+      { date: '2025-02-15', price: null },
+      { date: '2025-03-15', price: 20 },
+      { date: '2025-04-15', price: 30 },
+    ]
+    const priceDataset: Dataset = {
+      ...dataset,
+      rowCount: priceRows.length,
+      columns: priceColumns,
+      rows: priceRows,
+    }
+
+    const monthlyInsight = buildAutoInsights(priceDataset)
+      .find((insight) => insight.includes('Rata-rata Harga Satuan berubah naik 200%'))
+
+    expect(monthlyInsight).toContain('4 bulan kalender dalam rentang')
+    expect(monthlyInsight).toContain('1 bulan tidak memiliki nilai metrik valid')
+    expect(monthlyInsight).toContain('rata-rata bulanan')
+    expect(monthlyInsight).not.toContain('total bulanan')
+  })
+
   it('detects monthly movement, IQR outliers, category concentration, and correlation without AI', () => {
     const advancedColumns: DatasetColumn[] = [
       { id: 'date', originalName: 'Transaction Date', displayName: 'Tanggal', type: 'date', nullCount: 0, distinctCount: 12, sampleValues: [], inferenceConfidence: 1, typeMismatchCount: 0 },
