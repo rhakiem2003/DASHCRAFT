@@ -367,7 +367,7 @@ describe('buildInsightSlides', () => {
       filterState: {} as InsightDeckData['filterState'],
       onFilterSelect: () => undefined,
       kpis: [],
-      activeFilterCount: 0,
+      activeFilterCount: 1,
       totalSlides: scatterSlides.length,
       totalFindings: scatterSlides.filter((slide) => slide.kind === 'finding').length,
       onStart: () => undefined,
@@ -398,8 +398,11 @@ describe('buildInsightSlides', () => {
     const exportDeck: InsightDeckData = {
       dashboard: exportDashboard,
       dataset,
-      rows: dataset.rows,
-      filterState: {} as InsightDeckData['filterState'],
+      rows: [dataset.rows[0]!],
+      filterState: {
+        categoryValues: { branch: ['Jakarta'] },
+        dateRanges: {},
+      },
       onFilterSelect: () => undefined,
       kpis: exportDashboard.widgets.filter((widget) => widget.kind === 'kpi' && widget.visible),
       activeFilterCount: 0,
@@ -432,7 +435,8 @@ describe('buildInsightSlides', () => {
       const speakerNotes = (await Promise.all(notesEntries.map((entry) => entry.async('string')))).join('\n')
       expect(speakerNotes).toContain('deck.csv')
       expect(speakerNotes).toContain('Sumber data:')
-      expect(speakerNotes).toContain('Baris sumber')
+      expect(speakerNotes).toContain('Baris sumber: 2')
+      expect(speakerNotes).toContain('Filter aktif: 1 (Branch: Jakarta)')
     } finally {
       if (existsSync(fileName)) unlinkSync(fileName)
     }
