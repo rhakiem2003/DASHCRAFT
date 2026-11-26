@@ -51,20 +51,31 @@ describe('PDF export', () => {
     expect(bytes.length).toBeLessThan(WIDTH * HEIGHT * 3)
   })
 
-  it('fills the whole A4 page with a single full-bleed image', async () => {
+  it('preserves the image aspect ratio and paginates a tall dashboard across A4 pages', async () => {
     const pdf = await createDashboardPdf(dataUrl, WIDTH, HEIGHT * 6)
     const bytes = Buffer.from(pdf.output('arraybuffer'))
     const text = bytes.toString('latin1')
+    const streams = decodedStreams(bytes)
+    const pageWidth = 841.89
+    const pageHeight = 595.28
+    const expectedImageHeight = pageWidth * (HEIGHT * 6 / WIDTH)
+    const expectedPages = Math.ceil(expectedImageHeight / pageHeight)
 
-    expect(pdf.getNumberOfPages()).toBe(1)
+    expect(pdf.getNumberOfPages()).toBe(expectedPages)
+    // The same compressed PNG is reused on every page.
     expect(text.match(/\/Subtype \/Image/g)).toHaveLength(1)
-    const ctm = decodedStreams(bytes).match(/([\d.]+) 0 0 ([\d.]+) ([\d.]+) ([\d.]+) cm/)
-    expect(ctm).not.toBeNull()
-    const [, scaleX, scaleY, offsetX, offsetY] = ctm!
-    expect(Number(scaleX)).toBeCloseTo(841.89, 0)
-    expect(Number(scaleY)).toBeCloseTo(595.28, 0)
-    expect(Number(offsetX)).toBe(0)
-    expect(Number(offsetY)).toBe(0)
+    expect((streams.match(/\/I\d+ Do/g) ?? [])).toHaveLength(expectedPages)
+    const firstCtm = streams.match(/([\d.]+) 0 0 ([\d.]+) ([\d.]+) ([\d.]+) cm/)
+    expect(firstCtm).not.toBeNull()
+    const [, scaleX, scaleY] = firstCtm!
+    expect(Number(scaleX)).toBeCloseTo(pageWidth, 0)
+    expect(Number(scaleY)).toBeCloseTo(expectedImageHeight * 2.83465, 0)
+  })
+
+  it('uses the requested page orientation for portrait/mobile captures', async () => {
+    const pdf = await createDashboardPdf(dataUrl, WIDTH, HEIGHT, 'mobile')
+    expect(pdf.internal.pageSize.getWidth()).toBeCloseTo(595.28, 0)
+    expect(pdf.internal.pageSize.getHeight()).toBeCloseTo(841.89, 0)
   })
 
   it('rejects an invalid capture size', async () => {
