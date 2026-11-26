@@ -1,5 +1,5 @@
 import type { Dataset, DatasetColumn } from '@/domain/dataset.types'
-import { getCategoryLabel, matchesType, toDate, toNumber } from '@/lib/value-utils'
+import { getCategoryLabel, isBlank, matchesType, toDate, toNumber } from '@/lib/value-utils'
 
 function formatNumber(value: number): string {
   return new Intl.NumberFormat('id-ID', { maximumFractionDigits: 1 }).format(value)
@@ -161,7 +161,9 @@ function buildPeriodDriverInsights(
     }
 
     for (const dimension of dimensions) {
-      const label = getCategoryLabel(entry.row[dimension.id])
+      const rawValue = entry.row[dimension.id]
+      if (isBlank(rawValue)) continue
+      const label = getCategoryLabel(rawValue)
       if (!label || label.length > 80) continue
       const groups = period.segments.get(dimension.id)
       if (!groups) continue
@@ -575,19 +577,15 @@ export function buildAutoInsights(dataset: Dataset): string[] {
       monthlyTotals.set(key, bucket)
     }
 
-    const months: Array<[string, { total: number; count: number; datedRows: number }]> = []
-    if (firstObservedDate && lastObservedDate) {
-      const cursor = new Date(firstObservedDate.getFullYear(), firstObservedDate.getMonth(), 1)
-      const lastMonth = new Date(lastObservedDate.getFullYear(), lastObservedDate.getMonth(), 1)
-      while (cursor <= lastMonth && months.length < 1200) {
-        const key = cursor.getFullYear() + '-' + String(cursor.getMonth() + 1).padStart(2, '0')
-        months.push([key, monthlyTotals.get(key) ?? { total: 0, count: 0, datedRows: 0 }])
-        cursor.setMonth(cursor.getMonth() + 1)
-      }
-    }
+    const monthCount = firstObservedDate && lastObservedDate
+      ? (lastObservedDate.getFullYear() - firstObservedDate.getFullYear()) * 12 +
+        lastObservedDate.getMonth() - firstObservedDate.getMonth() + 1
+      : 0
+    const measuredMonths = [...monthlyTotals.entries()]
+      .filter(([, bucket]) => bucket.count > 0)
+      .sort(([a], [b]) => a.localeCompare(b))
 
-    const measuredMonths = months.filter(([, bucket]) => bucket.count > 0)
-    if (months.length >= 4 && measuredMonths.length >= 2) {
+    if (monthCount >= 4 && measuredMonths.length >= 2) {
       const first = measuredMonths[0]!
       const last = measuredMonths[measuredMonths.length - 1]!
       const periodValue = (bucket: { total: number; count: number }) =>
@@ -599,16 +597,16 @@ export function buildAutoInsights(dataset: Dataset): string[] {
       const worst = [...measuredMonths].sort((a, b) => periodValue(a[1]) - periodValue(b[1]))[0]!
       const periodLabel = primaryMetric.mode === 'average' ? 'Rata-rata ' : 'Total '
       const metricPeriodLabel = primaryMetric.mode === 'average' ? 'rata-rata bulanan' : 'total bulanan'
-      const missingMetricMonths = months.filter(([, bucket]) => bucket.count === 0).length
-      const validMetricRows = months.reduce((sum, [, bucket]) => sum + bucket.count, 0)
-      const datedRows = months.reduce((sum, [, bucket]) => sum + bucket.datedRows, 0)
+      const missingMetricMonths = Math.max(0, monthCount - measuredMonths.length)
+      const validMetricRows = [...monthlyTotals.values()].reduce((sum, bucket) => sum + bucket.count, 0)
+      const datedRows = [...monthlyTotals.values()].reduce((sum, bucket) => sum + bucket.datedRows, 0)
       insights.push(formatInsight(
         change === null
           ? 'Perubahan ' + periodLabel.toLowerCase() + primaryMetric.column.displayName + ' dari ' + first[0] + ' ke ' + last[0] +
             ' tidak dapat dinyatakan sebagai persentase karena nilai periode awal nol.'
           : periodLabel + primaryMetric.column.displayName + ' berubah ' + (change >= 0 ? 'naik ' : 'turun ') +
             formatNumber(Math.abs(change)) + '% dari ' + first[0] + ' ke ' + last[0] + '.',
-        formatNumber(months.length) + ' bulan kalender dalam rentang; ' + formatNumber(measuredMonths.length) +
+        formatNumber(monthCount) + ' bulan kalender dalam rentang; ' + formatNumber(measuredMonths.length) +
           ' bulan memiliki nilai metrik valid dan ' + formatNumber(missingMetricMonths) +
           ' bulan tidak memiliki nilai metrik valid. Coverage nilai metrik pada baris bertanggal: ' +
           formatNumber(validMetricRows) + '/' + formatNumber(datedRows) + ' (' + pct(validMetricRows, datedRows) + '). ' +
