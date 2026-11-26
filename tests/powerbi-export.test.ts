@@ -255,6 +255,12 @@ describe('Power BI PBIP export', () => {
       sort: 'descending' as const,
       limit: 6,
     }
+    const missingMetric = {
+      ...countChart,
+      id: 'sum-without-value',
+      title: 'Revenue Sum Without Field',
+      aggregation: 'sum' as const,
+    }
     const targetScatter = {
       id: 'target-scatter',
       kind: 'chart' as const,
@@ -288,7 +294,7 @@ describe('Power BI PBIP export', () => {
     }
     const compatibilityDashboard: Dashboard = {
       ...dashboard,
-      widgets: [countChart, targetScatter, targetTable, targetHeatmap],
+      widgets: [countChart, missingMetric, targetScatter, targetTable, targetHeatmap],
     }
 
     const warnings = buildPowerBiExportWarnings(compatibilityDashboard, dataset)
@@ -302,6 +308,9 @@ describe('Power BI PBIP export', () => {
       )
     expect(countVisual).toBeTruthy()
     expect(warnings.some((warning) => warning.includes('Orders per Month') && warning.includes('field nilai'))).toBe(false)
+    expect(warnings.some((warning) => warning.includes('Revenue Sum Without Field') && warning.includes('measure di Power BI dapat menjadi kosong'))).toBe(true)
+    expect(warnings.some((warning) => warning.includes('Pengelompokan tanggal month') && warning.includes('Revenue Sum Without Field'))).toBe(true)
+    expect(warnings.some((warning) => warning.includes('sort dan Top-N') && warning.includes('Revenue Sum Without Field'))).toBe(true)
     expect(warnings.some((warning) => warning.includes('Pengelompokan tanggal month') && warning.includes('Orders per Month'))).toBe(true)
     expect(warnings.some((warning) => warning.includes('sort dan Top-N') && warning.includes('Orders per Month'))).toBe(true)
     expect(warnings.some((warning) => warning.includes('Target Scatter') && warning.includes('tidak diekspor'))).toBe(true)
