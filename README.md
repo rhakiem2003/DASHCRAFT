@@ -19,7 +19,7 @@ npm run dev
 
 ## Alur penggunaan
 
-1. Unggah \`.xlsx\`, \`.xls\`, atau \`.csv\` (maks. 20 MB) di Beranda.
+1. Unggah \`.xlsx\`, \`.xls\`, atau \`.csv\` (maks. 50 MB) di Beranda.
 2. Pilih worksheet bila file memiliki lebih dari satu sheet.
 3. Periksa preview (50 baris/halaman) dan profil kolom; tipe kolom dan nama tampilan bisa diubah.
 4. Klik **Buat Dashboard** — KPI, grafik, dan filter awal dibuat otomatis.
