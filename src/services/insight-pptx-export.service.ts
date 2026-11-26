@@ -414,22 +414,25 @@ function addNativeChart(slide: pptxgen.Slide, chart: ChartWidgetConfig, deck: In
         labels: prepared.labels,
         values: series.values,
       }))
-  slide.addChart(chartType, chartData, {
+  const chartColors = chart.cardStyle?.accent
+    ? [hex(chart.cardStyle.accent), ...theme.charts.slice(1).map(hex)]
+    : theme.charts.map(hex)
+  const chartOptions = {
     x, y, w, h,
     catAxisLabelFontFace: FONT_BODY, catAxisLabelFontSize: 9,
     valAxisLabelFontFace: FONT_BODY, valAxisLabelFontSize: 8,
     showLegend: chartData.length > 1,
     showTitle: false,
-    chartColors: chart.cardStyle?.accent ? [hex(chart.cardStyle.accent), ...theme.charts.slice(1).map(hex)] : theme.charts.map(hex),
+    chartColors,
     showCatAxisTitle: false,
     showValAxisTitle: false,
     showLeaderLines: chart.chartType === 'pie',
     showPercent: chart.chartType === 'pie',
     showLabel: chart.chartType === 'pie',
     showSerName: false,
+    showValue: chart.chartType === 'pie',
     legendFontFace: FONT_BODY,
     legendFontSize: 8,
-    showValue: chart.chartType === 'pie',
     valGridLine: { color: hex(blend(theme.text, theme.card, 0.9)), size: 0.7 },
     catAxisLineColor: hex(blend(theme.text, theme.card, 0.82)),
     valAxisLineColor: hex(blend(theme.text, theme.card, 0.82)),
@@ -437,7 +440,55 @@ function addNativeChart(slide: pptxgen.Slide, chart: ChartWidgetConfig, deck: In
     barGrouping: chart.stackMode === 'stacked' ? 'stacked' : 'clustered',
     barGapWidthPct: 65,
     layout: { x: 0.08, y: 0.05, w: 0.84, h: 0.8 },
-  })
+  }
+
+  if (chart.chartType === 'combo' && prepared.series.length > 1) {
+    const primary = prepared.series[0]!
+    const secondary = prepared.series[1]!
+    const comboTypes = [
+      {
+        type: 'bar' as const,
+        data: [{ name: primary.name, labels: prepared.labels, values: primary.values }],
+        options: {
+          chartColors: [chartColors[0]],
+          barDir: 'col',
+          barGrouping: chart.stackMode === 'stacked' ? 'stacked' : 'clustered',
+        },
+      },
+      {
+        type: 'line' as const,
+        data: [{ name: secondary.name, labels: prepared.labels, values: secondary.values }],
+        options: {
+          chartColors: [chartColors[1] ?? chartColors[0]],
+          secondaryValAxis: true,
+          secondaryCatAxis: true,
+          lineSize: 2,
+          lineDataSymbol: 'circle',
+        },
+      },
+    ]
+    const comboOptions = {
+      ...chartOptions,
+      catAxes: [
+        { catAxisLabelFontFace: FONT_BODY, catAxisLabelFontSize: 9 },
+        { catAxisHidden: true },
+      ],
+      valAxes: [
+        { valAxisLabelFontFace: FONT_BODY, valAxisLabelFontSize: 8, valGridLine: { color: hex(blend(theme.text, theme.card, 0.9)), size: 0.7 } },
+        { valAxisLabelFontFace: FONT_BODY, valAxisLabelFontSize: 8 },
+      ],
+    }
+    // PptxGenJS 4.0.1 exposes combo charts as (chartTypes, options);
+    // its legacy TypeScript declaration still models the single-chart overload.
+    const addComboChart = slide.addChart.bind(slide) as unknown as (
+      chartTypes: typeof comboTypes,
+      options: typeof comboOptions,
+    ) => unknown
+    addComboChart(comboTypes, comboOptions)
+    return
+  }
+
+  slide.addChart(chartType, chartData, chartOptions)
 }
 
 function addChartSlide(slide: pptxgen.Slide, chart: ChartWidgetConfig, deck: InsightDeckData, theme: DashboardThemeColors, page: number) {
