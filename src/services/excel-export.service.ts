@@ -540,8 +540,11 @@ export function buildDashboardExcelBlob(
   ]
   const dataSheet = sheetFromRows(dataRows, [
     ...sourceHeaders.map((header) => Math.min(32, Math.max(12, header.length + 2))),
-    ...(rowCountHeader ? [{ wch: 4, hidden: true }] : []),
+    ...(rowCountHeader ? [4] : []),
   ])
+  if (rowCountHeader && dataSheet['!cols']) {
+    dataSheet['!cols'][sourceHeaders.length] = { wch: 4, hidden: true }
+  }
   dataset.columns.forEach((column, index) => {
     if (column.type === 'date') setColumnNumberFormat(dataSheet, index, 1, dataRows.length - 1, 'dd/mm/yyyy')
     if (column.type === 'number') setColumnNumberFormat(dataSheet, index, 1, dataRows.length - 1, '#,##0.##')
