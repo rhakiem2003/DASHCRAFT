@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { createWorkerMock, getDocumentMock, workerMock, pdfMock, pageMocks } = vi.hoisted(() => {
+const { createWorkerMock, getDocumentMock, workerMock, pdfMock, loadingTaskMock, pageMocks } = vi.hoisted(() => {
   const words = [
     { text: 'Region', confidence: 96, bbox: { x0: 10, y0: 10 } },
     { text: 'Sales', confidence: 95, bbox: { x0: 100, y0: 10 } },
@@ -22,13 +22,17 @@ const { createWorkerMock, getDocumentMock, workerMock, pdfMock, pageMocks } = vi
   const pdfMock = {
     numPages: 2,
     getPage: vi.fn(async (pageNumber: number) => pageMocks[pageNumber - 1]),
+  }
+  const loadingTaskMock = {
+    promise: Promise.resolve(pdfMock),
     destroy: vi.fn(async () => undefined),
   }
   return {
     createWorkerMock: vi.fn(async () => workerMock),
-    getDocumentMock: vi.fn(() => ({ promise: Promise.resolve(pdfMock) })),
+    getDocumentMock: vi.fn(() => loadingTaskMock),
     workerMock,
     pdfMock,
+    loadingTaskMock,
     pageMocks,
   }
 })
@@ -69,6 +73,6 @@ describe('PDF table OCR resources', () => {
     expect(workerMock.recognize).toHaveBeenCalledTimes(2)
     expect(workerMock.terminate).toHaveBeenCalledTimes(1)
     expect(pageMocks.every((page) => page.cleanup.mock.calls.length === 1)).toBe(true)
-    expect(pdfMock.destroy).toHaveBeenCalledTimes(1)
+    expect(loadingTaskMock.destroy).toHaveBeenCalledTimes(1)
   })
 })
