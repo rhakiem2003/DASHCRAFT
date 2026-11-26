@@ -206,10 +206,12 @@ async function ocrCanvas(
 
 async function extractPdf(file: File, password?: string): Promise<TableCandidate[]> {
   const pdfjs = await loadPdfJs()
+  const loadingTask = pdfjs.getDocument({ data: await file.arrayBuffer(), password })
   let pdf
   try {
-    pdf = await pdfjs.getDocument({ data: await file.arrayBuffer(), password }).promise
+    pdf = await loadingTask.promise
   } catch (error) {
+    await loadingTask.destroy().catch(() => undefined)
     if (error instanceof Error && error.name === 'PasswordException') {
       const code = (error as Error & { code?: number }).code
       if (code === 2) {
@@ -264,7 +266,8 @@ async function extractPdf(file: File, password?: string): Promise<TableCandidate
     try {
       await ocrWorker?.terminate()
     } finally {
-      await pdf.destroy()
+      // PDF.js exposes destroy() on the loading task, not PDFDocumentProxy.
+      await loadingTask.destroy()
     }
   }
 }
