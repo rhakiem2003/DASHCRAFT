@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Dashboard } from '@/domain/dashboard.types'
 import type { Dataset, DatasetColumn, DatasetRow } from '@/domain/dataset.types'
-import { buildPowerBiProjectEntries, buildPowerBiProjectZip } from '@/services/powerbi-export.service'
+import { buildPowerBiExportWarnings, buildPowerBiProjectEntries, buildPowerBiProjectZip } from '@/services/powerbi-export.service'
 import { createStoredZip } from '@/services/zip-store.service'
 
 function makeColumn(id: string, displayName: string, type: DatasetColumn['type']): DatasetColumn {
@@ -164,6 +164,80 @@ describe('Power BI PBIP export', () => {
     expect(visuals.some((visual) => visual.visual.visualType === 'slicer')).toBe(true)
     expect(visuals.some((visual) => visual.visual.visualType === 'lineChart')).toBe(true)
     expect(visuals.some((visual) => visual.visual.visualType === 'barChart')).toBe(true)
+  })
+
+  it('documents lossy mappings and preserves the selected chart type when a target is configured', () => {
+    const targetBar = {
+      id: 'target-bar',
+      kind: 'chart' as const,
+      title: 'Revenue Target',
+      visible: true,
+      order: 10,
+      chartType: 'bar' as const,
+      categoryFieldId: 'region',
+      valueFieldId: 'revenue',
+      aggregation: 'sum' as const,
+      dateGroup: 'month' as const,
+      sort: 'descending' as const,
+      limit: 8,
+      comparisonType: 'target' as const,
+      comparisonValue: 250,
+    }
+    const histogram = {
+      ...targetBar,
+      id: 'histogram',
+      title: 'Revenue Distribution',
+      chartType: 'histogram' as const,
+      categoryFieldId: 'revenue',
+      comparisonType: 'none' as const,
+      comparisonValue: undefined,
+    }
+    const heatmap = {
+      ...targetBar,
+      id: 'heatmap',
+      title: 'Revenue Matrix',
+      chartType: 'heatmap' as const,
+      seriesFieldId: 'customer',
+      comparisonType: 'none' as const,
+      comparisonValue: undefined,
+    }
+    const compatibilityDashboard: Dashboard = {
+      ...dashboard,
+      layout: { mode: 'freeform' },
+      background: { kind: 'solid', color: '#f5f5f5' },
+      filters: [
+        ...dashboard.filters,
+        { id: 'filter-customer', fieldId: 'customer', kind: 'category', label: 'Customer' },
+        { id: 'filter-revenue', fieldId: 'revenue', kind: 'category', label: 'Revenue' },
+        { id: 'filter-cost', fieldId: 'cost', kind: 'category', label: 'Cost' },
+      ],
+      widgets: [targetBar, histogram, heatmap],
+    }
+
+    const warnings = buildPowerBiExportWarnings(compatibilityDashboard, dataset)
+    expect(warnings.some((warning) => warning.includes('Posisi dan ukuran Freeform'))).toBe(true)
+    expect(warnings.some((warning) => warning.includes('Hanya 4 dari 5'))).toBe(true)
+    expect(warnings.some((warning) => warning.includes('Pilihan filter aktif'))).toBe(true)
+    expect(warnings.some((warning) => warning.includes('Pengaturan sort dan Top-N'))).toBe(true)
+    expect(warnings.some((warning) => warning.includes('Histogram'))).toBe(true)
+    expect(warnings.some((warning) => warning.includes('Heatmap'))).toBe(true)
+    expect(warnings.some((warning) => warning.includes('Target pada chart'))).toBe(true)
+    expect(warnings.some((warning) => warning.includes('date table khusus'))).toBe(true)
+
+    const entries = buildPowerBiProjectEntries(compatibilityDashboard, dataset)
+    const rootReadme = findEntry(entries, 'README.md')
+    const reportReadme = findEntry(entries, 'Revenue_Dashboard.Report/README.md')
+    expect(rootReadme).toContain('Compatibility notes')
+    expect(rootReadme).toContain('Histogram')
+    expect(reportReadme).toContain('Compatibility notes')
+
+    const visuals = entries
+      .filter((entry) => entry.path.endsWith('/visual.json'))
+      .map((entry) => JSON.parse(String(entry.content)))
+    const exportedTargetBar = visuals.find((item) =>
+      item.visual.query.queryState.Y?.projections?.length === 2,
+    )
+    expect(exportedTargetBar?.visual.visualType).toBe('barChart')
   })
 
   it('embeds the source rows in Power Query as UTF-8 Base64 CSV', () => {
