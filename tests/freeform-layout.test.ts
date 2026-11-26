@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { DashboardWidget, FreeformPos } from '@/domain/dashboard.types'
-import { areWidgetSnapshotsEqual, ensureFreeformPositions, findFreeformAlignment, getFreeformCanvasHeight, snapFreeformToGrid, stackFreeformWidgetsForMobile, canFitFreeformDashboard, applyFreeformPreset } from '@/services/freeform-layout.service'
+import { appendWidgetHistoryCheckpoint, areWidgetSnapshotsEqual, ensureFreeformPositions, findFreeformAlignment, getFreeformCanvasHeight, snapFreeformToGrid, stackFreeformWidgetsForMobile, canFitFreeformDashboard, applyFreeformPreset } from '@/services/freeform-layout.service'
 
 function kpi(id: string, freeformPos?: FreeformPos): DashboardWidget {
   return {
@@ -25,6 +25,17 @@ describe('freeform-layout.service', () => {
     expect(areWidgetSnapshotsEqual(initial, structuredClone(initial))).toBe(true)
     expect(areWidgetSnapshotsEqual(initial, titleEdited)).toBe(false)
     expect(areWidgetSnapshotsEqual(initial, moved)).toBe(false)
+  })
+
+  it('makes an external widget edit immediately undoable', () => {
+    const original = [chart('chart-1', { x: 20, y: 20, w: 360, h: 280 })]
+    const externallyEdited = [{ ...original[0]!, title: 'Penjualan per Bulan' }]
+    const checkpoint = appendWidgetHistoryCheckpoint([original], 0, externallyEdited)
+
+    expect(checkpoint.index).toBe(1)
+    expect(checkpoint.history).toHaveLength(2)
+    // The very next Undo resolves to the state before the external editor update.
+    expect(checkpoint.history[checkpoint.index - 1]).toEqual(original)
   })
 
   it('uses the three-column dashboard default with independently stacked cards', () => {
