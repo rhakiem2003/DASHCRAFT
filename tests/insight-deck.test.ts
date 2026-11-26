@@ -419,4 +419,69 @@ describe('buildInsightSlides', () => {
       if (existsSync(fileName)) unlinkSync(fileName)
     }
   })
+
+  it('exports combo charts as native column and line chart types', async () => {
+    const comboDataset: Dataset = {
+      ...dataset,
+      columns: [
+        ...columns,
+        { id: 'forecast', originalName: 'Forecast', displayName: 'Forecast', type: 'number', nullCount: 0, distinctCount: 2, sampleValues: [90, 150], inferenceConfidence: 1, typeMismatchCount: 0 },
+      ],
+      rows: [
+        { ...dataset.rows[0]!, forecast: 90 },
+        { ...dataset.rows[1]!, forecast: 150 },
+      ],
+    }
+    const comboDashboard: Dashboard = {
+      ...dashboard,
+      name: 'DASHCRAFT Combo Chart Smoke Test',
+      widgets: [{
+        id: 'sales-combo',
+        kind: 'chart',
+        title: 'Sales and Forecast',
+        visible: true,
+        order: 0,
+        chartType: 'combo',
+        categoryFieldId: 'month',
+        valueFieldId: 'sales',
+        secondaryValueFieldId: 'forecast',
+        aggregation: 'sum',
+        secondaryAggregation: 'sum',
+        dateGroup: 'month',
+        sort: 'ascending',
+        limit: 12,
+      }],
+    }
+    const exportSlides = buildInsightSlides(comboDashboard, comboDataset)
+    const deck: InsightDeckData = {
+      dashboard: comboDashboard,
+      dataset: comboDataset,
+      rows: comboDataset.rows,
+      filterState: {} as InsightDeckData['filterState'],
+      onFilterSelect: () => undefined,
+      kpis: [],
+      activeFilterCount: 0,
+      totalSlides: exportSlides.length,
+      totalFindings: exportSlides.filter((slide) => slide.kind === 'finding').length,
+      onStart: () => undefined,
+      onResetFilters: () => undefined,
+    }
+    const fileName = buildExportFileName(comboDashboard.name, 'pptx')
+
+    try {
+      await exportInsightDeckToPptx(deck, DASHBOARD_THEME_PRESETS.blue)
+      const zip = await JSZip.loadAsync(readFileSync(fileName))
+      const chartEntry = Object.values(zip.files).find((entry) =>
+        entry.name.startsWith('ppt/charts/chart') && entry.name.endsWith('.xml'),
+      )
+      expect(chartEntry).toBeTruthy()
+      const chartXml = await chartEntry!.async('string')
+      expect(chartXml).toContain('<c:barChart>')
+      expect(chartXml).toContain('<c:lineChart>')
+      expect(chartXml.match(/<c:valAx>/g)).toHaveLength(2)
+    } finally {
+      if (existsSync(fileName)) unlinkSync(fileName)
+    }
+  })
+
 })
