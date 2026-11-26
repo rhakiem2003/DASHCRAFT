@@ -2,7 +2,7 @@ import { useState, useRef, useLayoutEffect, useEffect, useMemo, forwardRef, useI
 import { Rnd } from 'react-rnd'
 import type { DatasetColumn, DatasetRow } from '@/domain/dataset.types'
 import type { ChartLayoutSize, ChartWidgetConfig, DashboardWidget } from '@/domain/dashboard.types'
-import { ensureFreeformPositions, findFreeformAlignment, FREEFORM_CANVAS_WIDTH, FREEFORM_GRID_SIZE, getFreeformCanvasHeight, snapFreeformToGrid, stackFreeformWidgetsForMobile } from '@/services/freeform-layout.service'
+import { areWidgetSnapshotsEqual, ensureFreeformPositions, findFreeformAlignment, FREEFORM_CANVAS_WIDTH, FREEFORM_GRID_SIZE, getFreeformCanvasHeight, snapFreeformToGrid, stackFreeformWidgetsForMobile } from '@/services/freeform-layout.service'
 import type { ActiveFilterState, ChartFilterSelection } from '@/domain/filter.types'
 import { ChartCard } from './ChartCard'
 import { KpiCard } from './KpiCard'
@@ -168,8 +168,7 @@ export const FreeformCanvas = forwardRef<FreeformCanvasRef, FreeformCanvasProps>
   function pushHistory(nextWidgets: DashboardWidget[]) {
     const newHistory = history.slice(0, historyIndex + 1)
     const currentSnapshot = newHistory[newHistory.length - 1] ?? []
-    const hasSameWidgets = currentSnapshot.length === positionedWidgets.length
-      && currentSnapshot.every((widget, index) => widget.id === positionedWidgets[index]?.id)
+    const hasSameWidgets = areWidgetSnapshotsEqual(currentSnapshot, positionedWidgets)
     if (!hasSameWidgets) newHistory.push(positionedWidgets)
     newHistory.push(nextWidgets)
     setHistory(newHistory)
