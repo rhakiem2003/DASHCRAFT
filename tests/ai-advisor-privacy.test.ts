@@ -103,6 +103,7 @@ function makePeriodAnalysis(): InsightPeriodAnalysis {
 describe('AI Advisor small-cell privacy', () => {
   it('suppresses numeric summaries with fewer than three valid values and rare category labels', async () => {
     const summary = await buildAiSafeDatasetSummary(makeDataset()) as {
+      rowCount?: number
       columns: Array<{
         name: string
         numeric?: { sum: number; average: number; min: number; max: number }
@@ -112,6 +113,7 @@ describe('AI Advisor small-cell privacy', () => {
       }>
     }
 
+    expect(summary.rowCount).toBe(4)
     const sales = summary.columns.find((item) => item.name === 'Penjualan')!
     const privateMetric = summary.columns.find((item) => item.name === 'Nilai privat')!
     const city = summary.columns.find((item) => item.name === 'Kota')!
@@ -142,6 +144,7 @@ describe('AI Advisor small-cell privacy', () => {
       largestDecrease?: { period: string; delta: number }
       netChange: number | null
       periodRowsNote: string
+      range?: string
     }
 
     expect(summary.suppressedPeriodCount).toBe(2)
@@ -157,6 +160,26 @@ describe('AI Advisor small-cell privacy', () => {
     expect(summary.largestDecrease).toBeUndefined()
     expect(summary.netChange).toBeNull()
     expect(summary.periodRowsNote).toContain('2 periode')
+    expect(summary.range).toBe('Maret 2026')
+    expect(summary.range).not.toContain('Januari')
+    expect(summary.range).not.toContain('Februari')
+  })
+
+  it('omits the period range when no period passes the privacy threshold', () => {
+    const analysis = makePeriodAnalysis()
+    analysis.buckets = [
+      bucket('2026-01', 'Januari 2026', 1, 1, 100, null),
+      bucket('2026-02', 'Februari 2026', 2, 2, 200, 100),
+    ]
+    const summary = buildAiSafePeriodSummary(analysis) as {
+      range?: string
+      netChange: number | null
+      periodRowsIncluded: unknown[]
+    }
+
+    expect(summary.range).toBeUndefined()
+    expect(summary.netChange).toBeNull()
+    expect(summary.periodRowsIncluded).toHaveLength(0)
   })
 
   it('computes a period delta only when both adjacent periods pass the minimum threshold', () => {
