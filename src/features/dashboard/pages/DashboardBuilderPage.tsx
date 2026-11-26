@@ -379,8 +379,12 @@ export function DashboardBuilderPage() {
             onBentoSpanChange={handleBentoSpanChange}
             onUpdateWidget={handleUpdateWidget}
             onSave={() => workspace.saveDashboard()}
-            fit={fit}
-            mobileStacked={!wideScreen}
+            fit={exportState.activePdfLayout ? false : fit}
+            mobileStacked={
+              exportState.activePdfLayout
+                ? exportState.activePdfLayout === 'mobile'
+                : !wideScreen
+            }
             stacked={stacked}
             compact={exportState.busy === 'pdf'}
             showGrid={showGrid}
