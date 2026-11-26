@@ -153,8 +153,10 @@ export function SettingsPage() {
             <div>
               <h2 className="text-sm font-semibold">Privasi</h2>
               <p className="mt-1 text-sm leading-normal text-muted-foreground">
-                File dan isi data tidak dikirim ke server, analytics, atau API eksternal. Semua
-                parsing, agregasi, penyimpanan, dan rendering berjalan di browser Anda.
+                Dataset dan dashboard tetap disimpan serta diproses di browser Anda. Saat Anda
+                meminta Insight AI, statistik agregat yang memenuhi ambang minimum 3 catatan dan
+                label kategori yang muncul minimal 3 kali dikirim langsung ke Gemini. Baris transaksi
+                mentah dan nilai kelompok kecil tidak dikirim.
               </p>
             </div>
           </div>
