@@ -159,12 +159,24 @@ export async function createDashboardPdf(
   }
   // Keep the capture's aspect ratio. A stretched dashboard makes chart
   // geometry and text visibly distorted in the exported document.
-  const scale = Math.min(pageWidth / width, pageHeight / height)
-  const imageWidth = width * scale
-  const imageHeight = height * scale
-  const x = (pageWidth - imageWidth) / 2
-  const y = (pageHeight - imageHeight) / 2
-  pdf.addImage(dataUrl, 'PNG', x, y, imageWidth, imageHeight)
+  // Preserve aspect ratio and split a tall Freeform canvas across pages.
+  // Landscape uses the full page width; portrait/mobile uses the portrait width.
+  const imageHeight = height * (pageWidth / width)
+  const pageCount = Math.max(1, Math.ceil(imageHeight / pageHeight))
+  const topOffset = imageHeight < pageHeight ? (pageHeight - imageHeight) / 2 : 0
+  for (let pageIndex = 0; pageIndex < pageCount; pageIndex += 1) {
+    if (pageIndex > 0) pdf.addPage()
+    pdf.addImage(
+      dataUrl,
+      'PNG',
+      0,
+      topOffset - pageIndex * pageHeight,
+      pageWidth,
+      imageHeight,
+      'dashcraft-dashboard-capture',
+      'FAST',
+    )
+  }
 
   return pdf
 }
