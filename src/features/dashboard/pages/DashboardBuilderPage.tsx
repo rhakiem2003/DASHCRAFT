@@ -74,6 +74,7 @@ export function DashboardBuilderPage() {
     dashboard: workspace.dashboard ?? null,
     dataset: workspace.dataset ?? null,
     filteredRows: workspace.filteredRows,
+    filterState: workspace.filterState,
     targetRef: exportRef,
   })
   // Fit desktop dashboards only while their smallest cards retain a readable scale.
