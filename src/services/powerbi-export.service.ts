@@ -598,8 +598,7 @@ export function buildPowerBiExportWarnings(dashboard: Dashboard, dataset: Datase
       continue
     }
     if (widget.aggregation !== 'count' && !value) {
-      warnings.add('Chart "' + widget.title + '" membutuhkan field nilai untuk agregasi ' + widget.aggregation + ', sehingga dapat dilewati saat diekspor.')
-      continue
+      warnings.add('Chart "' + widget.title + '" tidak memiliki field nilai untuk agregasi ' + widget.aggregation + '; measure di Power BI dapat menjadi kosong. Periksa field nilai sebelum menggunakan visual ini.')
     }
     if (widget.chartType === 'histogram') {
       warnings.add('Histogram "' + widget.title + '" diekspor sebagai column chart dari nilai kategori asli; interval/bin histogram tidak dihitung ulang.')
