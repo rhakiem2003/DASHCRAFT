@@ -264,6 +264,22 @@ describe('buildDashboardFromPlan', () => {
     expect(dashboard.widgets.some((widget) => widget.kind === 'chart')).toBe(true)
   })
 
+  it('membatasi rekomendasi menjadi lima grafik dan dua KPI serta mengabaikan jenis widget lain', async () => {
+    const dataset = await baseDataset()
+    const widgets = [
+      goodKpi,
+      { ...goodKpi, title: 'Rata-rata Terjual', metric: 'average' },
+      { ...goodKpi, title: 'KPI ketiga', metric: 'max' },
+      ...Array.from({ length: 7 }, (_, index) => ({ ...goodChart, title: 'Grafik ' + (index + 1) })),
+      { kind: 'textbox', title: 'Bukan rekomendasi grafik atau KPI' },
+    ]
+    const { dashboard, skipped } = buildDashboardFromPlan({ widgets }, dataset)
+
+    expect(dashboard.widgets.filter((widget) => widget.kind === 'chart')).toHaveLength(5)
+    expect(dashboard.widgets.filter((widget) => widget.kind === 'kpi')).toHaveLength(2)
+    expect(skipped).toBe(4)
+  })
+
   it('mengabaikan background dengan warna tidak valid', async () => {
     const dataset = await baseDataset()
     const { dashboard } = buildDashboardFromPlan({
