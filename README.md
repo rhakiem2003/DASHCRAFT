@@ -19,14 +19,14 @@ npm run dev
 
 ## Alur penggunaan
 
-1. Unggah \`.xlsx\`, \`.xls\`, atau \`.csv\` (maks. 20 MB) di Beranda.
+1. Unggah \`.xlsx\`, \`.xls\`, atau \`.csv\` (maks. 50 MB) di Beranda.
 2. Pilih worksheet bila file memiliki lebih dari satu sheet.
 3. Periksa preview (50 baris/halaman) dan profil kolom; tipe kolom dan nama tampilan bisa diubah.
-4. Klik **Buat Dashboard** — KPI, grafik, dan filter awal dibuat otomatis.
+4. Untuk PDF/gambar, pilih tabel yang terdeteksi; hasil OCR pada dokumen scan perlu diperiksa kembali. Klik **Buat Dashboard** — KPI, grafik, dan filter awal dibuat otomatis.
 5. Edit visual lewat panel kanan, tambah/duplikat/hapus visual, dan gunakan filter global.
 6. Klik **Simpan** untuk menyimpan dashboard ke IndexedDB browser.
 7. Kelola dashboard di **Dashboard Saya**: buka, ganti nama, duplikat, atau hapus.
-8. Ekspor dashboard sebagai PNG, PDF, atau CSV (hanya baris terfilter).
+8. Ekspor dashboard sebagai PNG, PDF, CSV (hanya baris terfilter), Excel dashboard `.xlsm` (impor module `.bas` dan jalankan macro), atau Power BI Project `.pbip`. Insight juga dapat diekspor sebagai presentasi `.pptx`.
 
 ## Penyimpanan dan ekspor
 
@@ -34,7 +34,7 @@ npm run dev
 - Dashboard disimpan hanya saat tombol **Simpan** diklik; badge menunjukkan “Belum disimpan” atau “Tersimpan”.
 - Filter terakhir ikut tersimpan dan dipulihkan saat dashboard dibuka kembali.
 - **Pengaturan → Hapus seluruh data lokal** menghapus semua dataset dan dashboard di browser ini.
-- PNG/PDF menangkap area judul, filter, dan visual; kontrol editor tidak ikut.
+- PNG/PDF menangkap area judul, filter, dan visual; kontrol editor tidak ikut. PDF hasil scan dan gambar menggunakan OCR bahasa Inggris untuk pengenalan tabel, sehingga label dan angka hasil OCR harus diverifikasi.
 - CSV memakai nama tampilan kolom, seluruh kolom, nilai ternormalisasi, dan hanya baris yang lolos filter.
 - Teks CSV yang diawali karakter formula spreadsheet (\`=\`, \`+\`, \`-\`, atau \`@\`) diberi awalan teks agar tidak langsung dieksekusi ketika dibuka di aplikasi spreadsheet.
 
