@@ -974,7 +974,7 @@ export function createDuplicateResolution(
     confirmation: {
       title: mode === 'mark' ? 'Tandai record yang memiliki kunci sama?' : 'Hapus record dengan kunci berulang?',
       message: mode === 'mark'
-        ? `${duplicateCount} record tambahan pada ${duplicateGroups.length} kelompok akan ditandai pada kolom “Duplikat?”. Tidak ada baris yang dihapus.${conflictWarning}`
+        ? `${markedCount} record pada ${duplicateGroups.length} kelompok berkunci sama akan ditandai pada kolom “Duplikat?”. Penanda mencakup semua record dalam kelompok, termasuk record pertama; ${duplicateCount} di antaranya merupakan record tambahan setelah record pertama. Tidak ada baris yang dihapus.${conflictWarning}`
         : `${duplicateCount} record tambahan pada ${duplicateGroups.length} kelompok akan dihapus dengan aturan ${mode === 'keep-first' ? 'pertahankan record pertama' : 'pertahankan record terakhir'}. Kunci yang dipakai: ${selectedColumns.map((column) => column.displayName).join(', ')}.${conflictWarning} Pastikan aturan keunikan ini benar untuk grain data Anda.`,
       confirmLabel: mode === 'mark' ? 'Tambahkan penanda' : `Hapus ${duplicateCount} record`,
       variant: mode === 'mark' ? 'default' : 'destructive',
