@@ -210,6 +210,10 @@ export function DashboardWorkspaceSidebar({
                         {editMode ? 'Aktif' : 'Nonaktif'}
                       </span>
                       <button
+                        type="button"
+                        role="switch"
+                        aria-label="Mode edit layout"
+                        aria-checked={editMode}
                         onClick={() => onEditModeChange(!editMode)}
                         className={cn(
                           "w-7 h-4 rounded-full relative transition-colors",
