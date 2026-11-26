@@ -110,6 +110,7 @@ export function useDashboardExport({
       if (format === 'pdf') {
         node.dataset.pdfLayout = pdfLayout
         node.dataset.fit = 'page'
+        node.dataset.pdfCapture = 'true'
       }
       node.dataset.exporting = 'true'
       let dataUrl: string
@@ -117,6 +118,7 @@ export function useDashboardExport({
         dataUrl = await captureNodeAsPng(node)
       } finally {
         delete node.dataset.exporting
+        delete node.dataset.pdfCapture
         if (previousLayout === undefined) delete node.dataset.pdfLayout
         else node.dataset.pdfLayout = previousLayout
         if (previousFit === undefined) delete node.dataset.fit
