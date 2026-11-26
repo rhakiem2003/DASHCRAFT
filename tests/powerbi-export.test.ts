@@ -225,8 +225,9 @@ describe('Power BI PBIP export', () => {
     expect(warnings.some((warning) => warning.includes('date table khusus'))).toBe(true)
 
     const entries = buildPowerBiProjectEntries(compatibilityDashboard, dataset)
-    const rootReadme = findEntry(entries, 'README.md')
-    const reportReadme = findEntry(entries, 'Revenue_Dashboard.Report/README.md')
+    const rootReadmeEntry = entries.find((entry) => entry.path === 'README.md')
+    const rootReadme = String(rootReadmeEntry?.content ?? '')
+    const reportReadme = findEntry(entries, 'Sales_Dashboard.Report/README.md')
     expect(rootReadme).toContain('Compatibility notes')
     expect(rootReadme).toContain('Histogram')
     expect(reportReadme).toContain('Compatibility notes')
