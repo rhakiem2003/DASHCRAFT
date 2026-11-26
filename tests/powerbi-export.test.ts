@@ -226,7 +226,7 @@ describe('Power BI PBIP export', () => {
 
     const entries = buildPowerBiProjectEntries(compatibilityDashboard, dataset)
     const rootReadme = String(entries.find((entry) => entry.path === 'README.md')?.content ?? '')
-    const reportReadme = String(entries.find((entry) => entry.path === 'Revenue_Dashboard.Report/README.md')?.content ?? '')
+    const reportReadme = String(entries.find((entry) => entry.path.endsWith('.Report/README.md'))?.content ?? '')
     expect(rootReadme).toContain('Compatibility notes')
     expect(rootReadme).toContain('Histogram')
     expect(reportReadme).toContain('Compatibility notes')
