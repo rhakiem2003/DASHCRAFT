@@ -376,10 +376,10 @@ export function DashboardBuilderPage() {
             onDelete={workspace.requestDelete}
             layoutMode={layoutMode}
             orderedWidgets={workspace.orderedWidgets}
-            freeformEditMode={editMode}
+            freeformEditMode={exportState.activePdfLayout ? false : editMode}
             onFreeformEditModeChange={setEditMode}
-            bentoEditMode={editMode}
-            cardEditMode={editMode}
+            bentoEditMode={exportState.activePdfLayout ? false : editMode}
+            cardEditMode={exportState.activePdfLayout ? false : editMode}
             bentoPreset={bentoPreset}
             onBentoWidgetsChange={workspace.setWidgets}
             onBentoSpanChange={handleBentoSpanChange}
