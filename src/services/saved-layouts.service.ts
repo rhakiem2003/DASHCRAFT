@@ -32,21 +32,14 @@ export function saveCustomLayout(name: string, placements: Array<{ widgetId: str
     widgetPlacements: placements,
   }
   const updated = [newLayout, ...layouts]
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
-  } catch (err) {
-    console.error('Failed to save layout preset:', err)
-  }
+  // Let the caller report failure instead of showing a false success state.
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(updated))
   return newLayout
 }
 
 export function deleteCustomLayout(id: string): SavedCustomLayout[] {
   const layouts = getSavedCustomLayouts().filter((l) => l.id !== id)
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(layouts))
-  } catch (err) {
-    console.error('Failed to delete custom layout:', err)
-  }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(layouts))
   return layouts
 }
 
