@@ -59,7 +59,8 @@ function buildSpeakerNotes(deck: InsightDeckData, detail: string): string {
     detail,
     'Sumber data: ' + deck.dataset.sourceFileName + '. Dataset "' + deck.dataset.name + '" memiliki ' +
       deck.dataset.rowCount + ' baris sumber dan ' + deck.dataset.columns.length + ' kolom.',
-    'Cakupan analisis slide ini: ' + deck.rows.length + ' baris setelah filter. Filter aktif: ' +
+    'Baris sumber: ' + deck.dataset.rowCount + '; baris dalam analisis slide ini: ' + deck.rows.length + '.',
+    'Cakupan analisis slide ini: ' + deck.rows.length + ' baris setelah filter. Filter aktif: '
       deck.activeFilterCount + (filters.length ? ' (' + filters.join('; ') + ')' : '.'),
     'Kolom dataset: ' + fields + '.',
     'Catatan metode: angka dihitung dari data yang tersedia dan baris yang masuk cakupan analisis; nilai kosong tidak dianggap sebagai nol. Temuan deskriptif tidak membuktikan sebab-akibat.',
