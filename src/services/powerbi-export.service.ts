@@ -498,6 +498,7 @@ function buildVisuals(
   visibleCharts.forEach((widget, index) => {
     const category = widget.categoryFieldId ? fieldById.get(widget.categoryFieldId) : undefined
     const primary = findMeasure(catalog, catalog.widgetMeasures.get(widget.id))
+    // Count measures are row counts and do not require a value column.
     if (!category || !primary) return
 
     const secondary = findMeasure(catalog, catalog.widgetSecondaryMeasures.get(widget.id))
@@ -592,8 +593,12 @@ export function buildPowerBiExportWarnings(dashboard: Dashboard, dataset: Datase
   for (const widget of visibleCharts) {
     const category = widget.categoryFieldId ? columns.get(widget.categoryFieldId) : undefined
     const value = widget.valueFieldId ? columns.get(widget.valueFieldId) : undefined
-    if (!category || !value) {
-      warnings.add('Chart "' + widget.title + '" tidak memiliki pasangan field kategori dan nilai yang valid, sehingga dapat dilewati saat diekspor.')
+    if (!category) {
+      warnings.add('Chart "' + widget.title + '" tidak memiliki field kategori yang valid, sehingga dapat dilewati saat diekspor.')
+      continue
+    }
+    if (widget.aggregation !== 'count' && !value) {
+      warnings.add('Chart "' + widget.title + '" membutuhkan field nilai untuk agregasi ' + widget.aggregation + ', sehingga dapat dilewati saat diekspor.')
       continue
     }
     if (widget.chartType === 'histogram') {
@@ -619,7 +624,11 @@ export function buildPowerBiExportWarnings(dashboard: Dashboard, dataset: Datase
       warnings.add('Mode perbandingan "' + widget.comparisonType + '" pada chart "' + widget.title + '" belum direplikasi sebagai kalkulasi atau filter Power BI.')
     }
     if (widget.comparisonType === 'target' && widget.comparisonValue !== undefined) {
-      warnings.add('Target pada chart "' + widget.title + '" menjadi seri measure tambahan, bukan garis referensi konstan seperti di DASHCRAFT.')
+      if (widget.chartType === 'scatter' || widget.chartType === 'table' || widget.chartType === 'heatmap') {
+        warnings.add('Target pada chart "' + widget.title + '" tidak diekspor untuk visual ' + widget.chartType + '; tipe visual ini tidak memetakan target ke role yang didukung.')
+      } else {
+        warnings.add('Target pada chart "' + widget.title + '" menjadi seri measure tambahan, bukan garis referensi konstan seperti di DASHCRAFT.')
+      }
     }
     if (widget.chartType === 'scatter' && !widget.secondaryValueFieldId) {
       warnings.add('Scatter chart "' + widget.title + '" tidak memiliki field X numerik terpisah; kategori akan dipakai sebagai sumbu X.')
