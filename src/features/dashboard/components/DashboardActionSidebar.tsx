@@ -160,7 +160,8 @@ export function DashboardActionSidebar({
                   <DropdownMenuItem disabled={!canExportImage} onSelect={() => onExport('pdf', 'mobile')}>PDF A4 · Mobile</DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem disabled={!canExportCsv} onSelect={() => onExport('csv')}>Unduh CSV</DropdownMenuItem>
-                  <DropdownMenuItem disabled={!canExportXlsx} onSelect={() => onExport('xlsm')}>Excel dashboard (.xlsm)</DropdownMenuItem>
+                  <DropdownMenuItem disabled={!canExportXlsx || exportBusy !== null} onSelect={() => onExport('xlsx')}>Workbook Excel (.xlsx)</DropdownMenuItem>
+                  <DropdownMenuItem disabled={!canExportXlsx || exportBusy !== null} onSelect={() => onExport('xlsm')}>Excel dashboard starter (.xlsm + .bas)</DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem disabled={!canExportPowerBi} onSelect={() => onExport('pbip')}>Power BI Project</DropdownMenuItem>
                 </DropdownMenuContent>
