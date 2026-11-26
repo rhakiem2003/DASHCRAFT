@@ -467,6 +467,11 @@ describe('configured duplicate handling', () => {
     const keyId = dataset.columns.find((column) => column.displayName === 'Transaction ID')!.id
     const resolution = createDuplicateResolution(dataset, [keyId], 'mark')
     expect(resolution?.duplicateCount).toBe(1)
+    expect(resolution?.markedCount).toBe(2)
+    expect(resolution?.problem.affectedCount).toBe(2)
+    expect(resolution?.fix.confirmation?.message).toContain('2 record')
+    expect(resolution?.fix.confirmation?.message).toContain('termasuk record pertama')
+    expect(resolution?.fix.confirmation?.message).toContain('1 di antaranya merupakan record tambahan')
     expect(resolution?.conflictingGroups).toBe(1)
     const updated = applyPrepFixes(dataset, [{ problem: resolution!.problem, fix: resolution!.fix }])
     const flag = updated.columns.find((column) => column.displayName === 'Duplikat?')
