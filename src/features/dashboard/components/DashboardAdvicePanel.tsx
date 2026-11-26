@@ -56,7 +56,7 @@ export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filter
 
   async function generateAiAdvice() {
     const apiKey = window.sessionStorage.getItem(GEMINI_KEY_STORAGE)
-    if (!apiKey) return
+    if (!apiKey || editingAiAdvice) return
     setBusy(true)
     setError('')
     // Keep the last successful advice visible until a replacement succeeds.
@@ -185,7 +185,7 @@ export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filter
           {!hasApiKey ? (
             <Button asChild variant="outline" size="sm"><Link to="/settings"><BrainCircuit className="size-4" /> Atur API key</Link></Button>
           ) : (
-            <Button size="sm" onClick={() => void generateAiAdvice()} disabled={busy}>
+            <Button size="sm" onClick={() => void generateAiAdvice()} disabled={busy || editingAiAdvice}>
               {busy ? <LoaderCircle className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
               {busy ? 'Menganalisis…' : 'Buat insight AI'}
             </Button>
@@ -220,7 +220,7 @@ export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filter
                           <Save className="size-3.5" />Simpan insight AI
                         </Button>
                       ) : null}
-                      <Button size="sm" variant="outline" onClick={() => setEditingAiAdvice(true)}>
+                      <Button size="sm" variant="outline" onClick={() => setEditingAiAdvice(true)} disabled={busy}>
                         <Pencil className="size-3.5" />Edit insight
                       </Button>
                     </div>
