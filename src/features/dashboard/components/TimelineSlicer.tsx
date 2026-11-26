@@ -1,11 +1,12 @@
 import { useMemo, useState } from 'react'
+import { toast } from 'sonner'
 import { CalendarDays, RotateCcw } from 'lucide-react'
 import type { DatasetRow } from '@/domain/dataset.types'
 import type { ActiveFilterState, DashboardFilterConfig, TimelineLevel, TimelinePeriod } from '@/domain/filter.types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
-import { getTimelinePeriods, withoutFieldFilters } from '@/services/filter.service'
+import { getTimelinePeriods, isValidDateRange, withoutFieldFilters } from '@/services/filter.service'
 
 const LEVELS: Array<{ value: TimelineLevel; label: string }> = [
   { value: 'month', label: 'Bulan' },
@@ -32,6 +33,12 @@ export function TimelineSlicer({ filter, rows, state, onChange }: {
   }
 
   function updateRange(next: { start?: string; end?: string }) {
+    if (!isValidDateRange(next)) {
+      toast.error('Rentang tanggal tidak valid', {
+        description: 'Tanggal awal harus sama atau lebih awal dari tanggal akhir.',
+      })
+      return
+    }
     onChange({ ...state, dateRanges: { ...state.dateRanges, [filter.fieldId]: next } })
   }
 
