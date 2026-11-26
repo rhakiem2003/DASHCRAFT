@@ -47,7 +47,10 @@ function cleanText(value: string, max = 180): string {
 
 function buildSpeakerNotes(deck: InsightDeckData, detail: string): string {
   const fields = deck.dataset.columns.map((column) => column.displayName).join(', ')
-  const filterState = deck.filterState ?? EMPTY_FILTER_STATE
+  const filterState = {
+    categoryValues: deck.filterState?.categoryValues ?? EMPTY_FILTER_STATE.categoryValues,
+    dateRanges: deck.filterState?.dateRanges ?? EMPTY_FILTER_STATE.dateRanges,
+  }
   const filters = getInteractionFilters(
     deck.dashboard.filters,
     deck.dataset.columns,
