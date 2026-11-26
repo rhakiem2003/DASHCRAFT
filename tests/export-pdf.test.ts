@@ -80,6 +80,29 @@ describe('PDF export', () => {
     expect(text).toContain('/Subtype /Image')
   })
 
+  it('preserves the image aspect ratio and paginates tall Freeform dashboards across A4 pages', async () => {
+    const pdf = await createDashboardPdf(dataUrl, WIDTH, HEIGHT * 6)
+    const bytes = Buffer.from(pdf.output('arraybuffer'))
+    const text = bytes.toString('latin1')
+    const streams = decodedStreams(bytes)
+    // jsPDF is configured in millimetres; raw PDF content streams use points.
+    const pageWidthMm = 297
+    const pageHeightMm = 210
+    const expectedImageHeightMm = pageWidthMm * (HEIGHT * 6 / WIDTH)
+    const expectedPages = Math.ceil(expectedImageHeightMm / pageHeightMm)
+    const pointsPerMm = 72 / 25.4
+
+    expect(pdf.getNumberOfPages()).toBe(expectedPages)
+    // Reuse the same compressed PNG asset on every page instead of embedding a copy.
+    expect(text.match(/\/Subtype \/Image/g)).toHaveLength(1)
+    expect((streams.match(/\/I\d+ Do/g) ?? [])).toHaveLength(expectedPages)
+    const firstCtm = streams.match(/(-?[\d.]+) 0 0 (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) cm/)
+    expect(firstCtm).not.toBeNull()
+    const [, scaleX, scaleY] = firstCtm!
+    expect(Number(scaleX)).toBeCloseTo(pageWidthMm * pointsPerMm, 0)
+    expect(Number(scaleY)).toBeCloseTo(expectedImageHeightMm * pointsPerMm, 0)
+  })
+
   it('rejects an invalid capture size', async () => {
     await expect(createDashboardPdf(dataUrl, 0, HEIGHT)).rejects.toThrow(
       'Ukuran gambar dashboard tidak valid.',

@@ -376,17 +376,21 @@ export function DashboardBuilderPage() {
             onDelete={workspace.requestDelete}
             layoutMode={layoutMode}
             orderedWidgets={workspace.orderedWidgets}
-            freeformEditMode={editMode}
+            freeformEditMode={exportState.activePdfLayout ? false : editMode}
             onFreeformEditModeChange={setEditMode}
-            bentoEditMode={editMode}
-            cardEditMode={editMode}
+            bentoEditMode={exportState.activePdfLayout ? false : editMode}
+            cardEditMode={exportState.activePdfLayout ? false : editMode}
             bentoPreset={bentoPreset}
             onBentoWidgetsChange={workspace.setWidgets}
             onBentoSpanChange={handleBentoSpanChange}
             onUpdateWidget={handleUpdateWidget}
             onSave={() => workspace.saveDashboard()}
-            fit={fit}
-            mobileStacked={!wideScreen}
+            fit={exportState.activePdfLayout ? false : fit}
+            mobileStacked={
+              exportState.activePdfLayout
+                ? exportState.activePdfLayout === 'mobile'
+                : !wideScreen
+            }
             stacked={stacked}
             compact={exportState.busy === 'pdf'}
             showGrid={showGrid}
