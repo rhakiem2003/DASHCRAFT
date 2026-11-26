@@ -95,7 +95,7 @@ describe('Excel workbook export', () => {
 
   it('creates Data, Pivot and Dashboard worksheets', async () => {
     const workbook = await readWorkbook()
-    expect(workbook.SheetNames).toEqual(['Data', 'Pivot', 'Dashboard'])
+    expect(workbook.SheetNames).toEqual(['Data', 'Pivot', 'Dashboard', 'Catatan Ekspor'])
   })
 
   it('exports the full source dataset and keeps numeric values numeric', async () => {
@@ -145,6 +145,45 @@ describe('Excel workbook export', () => {
     const workbook = XLSX.read(await blob.arrayBuffer(), { type: 'array' })
     const data = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets.Data, { header: 1 })
     expect(data[0]).toEqual(['Tanggal', 'Region', 'Region (2)', 'Kolom 4', 'Biaya'])
+  })
+
+  it('uses a hidden row-count helper for true Count PivotTables and documents export semantics', async () => {
+    const countDashboard: Dashboard = {
+      ...dashboard,
+      widgets: [{
+        id: 'chart-count',
+        kind: 'chart',
+        title: 'Jumlah transaksi per cabang',
+        visible: true,
+        order: 0,
+        chartType: 'column',
+        categoryFieldId: 'branch',
+        aggregation: 'count',
+        dateGroup: 'month',
+        sort: 'none',
+        limit: 10,
+      }],
+    }
+    const blob = buildDashboardExcelBlob(countDashboard, dataset, rows.slice(0, 1))
+    const workbook = XLSX.read(await blob.arrayBuffer(), { type: 'array', cellNF: true })
+    const data = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets.Data, { header: 1 })
+    const entries = readStoredZip(new Uint8Array(await blob.arrayBuffer()))
+    const pivot = String(entries.find((entry) => entry.path === 'xl/pivotTables/pivotTable1.xml')?.content)
+    const cache = String(entries.find((entry) => entry.path === 'xl/pivotCache/pivotCacheDefinition1.xml')?.content)
+    const dataXml = String(entries.find((entry) => entry.path === 'xl/worksheets/sheet1.xml')?.content)
+    const notes = XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets['Catatan Ekspor'], { header: 1 })
+
+    expect(data[0]).toEqual(['Tanggal', 'Cabang', 'Gender', 'Pendapatan', 'Biaya', 'DC_Row_Count'])
+    expect(data.slice(1).map((row) => row[5])).toEqual([1, 1, 1])
+    expect(dataXml).toMatch(/<col min="6" max="6"[^>]*hidden="1"/)
+    expect(cache).toContain('cacheFields count="6"')
+    expect(cache).toContain('name="DC_Row_Count"')
+    expect(pivot).toContain('fld="5"')
+    expect(pivot).toContain('subtotal="count"')
+    expect(notes.some((row) => row[0] === 'Pivot' && String(row[1]).includes('statis'))).toBe(true)
+    expect(notes.some((row) => row[0] === 'Visual interaktif' && String(row[1]).includes('tidak membuat PivotChart'))).toBe(true)
+    expect(notes.some((row) => row[0] === 'Count' && String(row[1]).includes('kolom helper tersembunyi'))).toBe(true)
+    expect(workbook.Sheets['Dashboard']).toBeTruthy()
   })
 
   it('creates a static category-by-series summary and labels it honestly', async () => {
