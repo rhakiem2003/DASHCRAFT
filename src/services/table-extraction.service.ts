@@ -175,9 +175,18 @@ async function loadPdfJs() {
   return pdfjs
 }
 
-async function ocrCanvas(canvas: HTMLCanvasElement): Promise<{ rows: unknown[][]; confidence: number }> {
+async function createOcrWorker() {
   const { createWorker } = await import('tesseract.js')
-  const worker = await createWorker('eng')
+  return createWorker('eng')
+}
+
+type OcrWorker = Awaited<ReturnType<typeof createOcrWorker>>
+
+async function ocrCanvas(
+  canvas: HTMLCanvasElement,
+  reusableWorker?: OcrWorker,
+): Promise<{ rows: unknown[][]; confidence: number }> {
+  const worker = reusableWorker ?? await createOcrWorker()
   try {
     const result = await worker.recognize(canvas)
     const words = (result.data.blocks ?? []).flatMap((block) =>
@@ -191,7 +200,7 @@ async function ocrCanvas(canvas: HTMLCanvasElement): Promise<{ rows: unknown[][]
     }))
     return { rows: groupWordsIntoRows(positionedWords, 12), confidence }
   } finally {
-    await worker.terminate()
+    if (!reusableWorker) await worker.terminate()
   }
 }
 
@@ -210,34 +219,55 @@ async function extractPdf(file: File, password?: string): Promise<TableCandidate
     }
     throw error
   }
-  const candidates: TableCandidate[] = []
-  for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
-    const page = await pdf.getPage(pageNumber)
-    const content = await page.getTextContent()
-    const words = content.items.flatMap((item) => {
-      if (!('str' in item) || !item.str.trim()) return []
-      const transform = item.transform
-      return [{ text: item.str.trim(), x: transform[4], y: -transform[5] }]
-    })
-    let matrix = groupWordsIntoRows(words)
-    let candidate = tableCandidate(matrix, 'pdf', `Page ${pageNumber} table`, `pdf-${pageNumber}`, pageNumber)
-    if (!candidate) {
-      const viewport = page.getViewport({ scale: 1.7 })
-      const canvas = document.createElement('canvas')
-      canvas.width = Math.ceil(viewport.width)
-      canvas.height = Math.ceil(viewport.height)
-      const context = canvas.getContext('2d')
-      if (!context) continue
-      await page.render({ canvas, canvasContext: context, viewport }).promise
-      const ocr = await ocrCanvas(canvas)
-      matrix = ocr.rows
-      candidate = tableCandidate(matrix, 'pdf', `Page ${pageNumber} scanned table`, `pdf-ocr-${pageNumber}`, pageNumber, ocr.confidence)
-    }
-    if (candidate) candidates.push(candidate)
-  }
-  return candidates
-}
 
+  const candidates: TableCandidate[] = []
+  let ocrWorker: OcrWorker | null = null
+  try {
+    for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
+      const page = await pdf.getPage(pageNumber)
+      let canvas: HTMLCanvasElement | null = null
+      try {
+        const content = await page.getTextContent()
+        const words = content.items.flatMap((item) => {
+          if (!('str' in item) || !item.str.trim()) return []
+          const transform = item.transform
+          return [{ text: item.str.trim(), x: transform[4], y: -transform[5] }]
+        })
+        let matrix = groupWordsIntoRows(words)
+        let candidate = tableCandidate(matrix, 'pdf', `Page ${pageNumber} table`, `pdf-${pageNumber}`, pageNumber)
+        if (!candidate) {
+          const viewport = page.getViewport({ scale: 1.7 })
+          canvas = document.createElement('canvas')
+          canvas.width = Math.ceil(viewport.width)
+          canvas.height = Math.ceil(viewport.height)
+          const context = canvas.getContext('2d')
+          if (!context) continue
+          await page.render({ canvas, canvasContext: context, viewport }).promise
+          // Reuse one OCR worker across scanned pages instead of loading the
+          // English language data again for each page.
+          ocrWorker ??= await createOcrWorker()
+          const ocr = await ocrCanvas(canvas, ocrWorker)
+          matrix = ocr.rows
+          candidate = tableCandidate(matrix, 'pdf', `Page ${pageNumber} scanned table`, `pdf-ocr-${pageNumber}`, pageNumber, ocr.confidence)
+        }
+        if (candidate) candidates.push(candidate)
+      } finally {
+        if (canvas) {
+          canvas.width = 0
+          canvas.height = 0
+        }
+        page.cleanup()
+      }
+    }
+    return candidates
+  } finally {
+    try {
+      await ocrWorker?.terminate()
+    } finally {
+      await pdf.destroy()
+    }
+  }
+}
 async function extractImage(file: File): Promise<TableCandidate[]> {
   const bitmap = await createImageBitmap(file)
   const canvas = document.createElement('canvas')
