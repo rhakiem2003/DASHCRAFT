@@ -629,6 +629,14 @@ const MAX_AI_CATEGORY_LABEL_LENGTH = 80
 const MIN_AI_AGGREGATE_ROWS = 3
 const AI_SUMMARY_CHUNK_SIZE = 4000
 
+function localCalendarDate(timestamp: number): string {
+  const date = new Date(timestamp)
+  const year = String(date.getFullYear()).padStart(4, '0')
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return year + '-' + month + '-' + day
+}
+
 interface AiColumnAccumulator {
   numericCount: number
   numericSum: number
@@ -731,8 +739,8 @@ export async function buildAiSafeDatasetSummary(dataset: Dataset, signal?: Abort
           : undefined,
         dateRange: stats.dateCount >= MIN_AI_AGGREGATE_ROWS
           ? {
-              start: new Date(stats.dateMin).toISOString().slice(0, 10),
-              end: new Date(stats.dateMax).toISOString().slice(0, 10),
+              start: localCalendarDate(stats.dateMin),
+              end: localCalendarDate(stats.dateMax),
             }
           : undefined,
       }
