@@ -191,7 +191,7 @@ export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filter
             </Button>
           )}
           {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
-          {aiAdvice ? (
+          {aiAdvice || editingAiAdvice ? (
             <div className="space-y-2 rounded-lg border bg-secondary/40 p-3">
               {editingAiAdvice ? (
                 <>
