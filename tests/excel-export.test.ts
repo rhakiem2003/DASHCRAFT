@@ -177,7 +177,7 @@ describe('Excel workbook export', () => {
 
     expect(data[0]).toEqual(['Tanggal', 'Cabang', 'Gender', 'Pendapatan', 'Biaya', 'DC_Row_Count'])
     expect(data.slice(1).map((row) => row[5])).toEqual([1, 1, 1])
-    expect(dataXml).toMatch(/<col min="6" max="6"[^>]*hidden="1"/)
+    expect(dataXml).toMatch(/<col min="6" max="6"[^>]*hidden="(?:1|true)"/)
     expect(cache).toContain('cacheFields count="6"')
     expect(cache).toContain('name="DC_Row_Count"')
     expect(pivot).toContain('fld="5"')
