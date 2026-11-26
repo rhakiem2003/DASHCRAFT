@@ -544,9 +544,9 @@ function buildVisuals(
       histogram: 'columnChart',
       table: 'tableEx',
     }
-    const visualType = target && widget.chartType !== 'combo' && widget.chartType !== 'scatter'
-      ? 'lineChart'
-      : visualTypes[widget.chartType]
+    // Keep the chosen visual type. A target remains an extra measure series
+    // rather than silently converting the user's chart into a line chart.
+    const visualType = visualTypes[widget.chartType]
     const columnIndex = index % 2
     const rowIndex = Math.floor(index / 2)
     addVisual(
@@ -565,11 +565,84 @@ function buildVisuals(
 
   return visuals
 }
+/**
+ * Describe dashboard semantics that cannot currently be represented by the
+ * generated PBIP report. These notes are embedded in the ZIP so an editable
+ * project is not mistaken for an exact copy of the DASHCRAFT canvas.
+ */
+export function buildPowerBiExportWarnings(dashboard: Dashboard, dataset: Dataset): string[] {
+  const warnings = new Set<string>()
+  const visibleWidgets = dashboard.widgets.filter((widget) => widget.visible)
+  const visibleCharts = visibleWidgets.filter((widget): widget is ChartWidgetConfig => widget.kind === 'chart')
+  const columns = new Map(dataset.columns.map((column) => [column.id, column]))
+
+  if (dashboard.layout?.mode === 'freeform' || visibleWidgets.some((widget) => widget.freeformPos)) {
+    warnings.add('Posisi dan ukuran Freeform tidak dipindahkan satu per satu. Power BI menyusun ulang KPI, slicer, dan chart ke layout report otomatis.')
+  }
+  if (dashboard.filters.length > 4) {
+    warnings.add('Hanya 4 dari ' + dashboard.filters.length + ' filter yang dibuat sebagai slicer Power BI; filter sisanya tidak disertakan.')
+  }
+  if (dashboard.filters.length > 0) {
+    warnings.add('Pilihan filter aktif di DASHCRAFT tidak dibawa ke file. Slicer Power BI dimulai tanpa pilihan yang tersimpan.')
+  }
+  if (dashboard.background || visibleWidgets.some((widget) => widget.cardStyle)) {
+    warnings.add('Warna latar, tema, dan gaya kartu DASHCRAFT tidak disalin persis. Visual menggunakan formatting default Power BI.')
+  }
+
+  for (const widget of visibleCharts) {
+    const category = widget.categoryFieldId ? columns.get(widget.categoryFieldId) : undefined
+    const value = widget.valueFieldId ? columns.get(widget.valueFieldId) : undefined
+    if (!category || !value) {
+      warnings.add('Chart "' + widget.title + '" tidak memiliki pasangan field kategori dan nilai yang valid, sehingga dapat dilewati saat diekspor.')
+      continue
+    }
+    if (widget.chartType === 'histogram') {
+      warnings.add('Histogram "' + widget.title + '" diekspor sebagai column chart dari nilai kategori asli; interval/bin histogram tidak dihitung ulang.')
+    }
+    if (widget.chartType === 'heatmap') {
+      if (!widget.seriesFieldId || !columns.has(widget.seriesFieldId)) {
+        warnings.add('Heatmap "' + widget.title + '" tidak memiliki field seri yang valid dan tidak dapat dibuat sebagai visual Power BI.')
+      } else {
+        warnings.add('Heatmap "' + widget.title + '" diekspor sebagai pivot/matrix table tanpa color scale atau conditional formatting heatmap.')
+      }
+    }
+    if (widget.chartType === 'table' && dataset.columns.length > 14) {
+      warnings.add('Table "' + widget.title + '" hanya memuat 14 kolom pertama karena batas proyeksi visual yang dibuat exporter.')
+    }
+    if (category.type === 'date' && widget.dateGroup !== 'day') {
+      warnings.add('Pengelompokan tanggal ' + widget.dateGroup + ' pada chart "' + widget.title + '" tidak diterapkan; field tanggal dikirim sebagai kolom tanggal sumber.')
+    }
+    if (widget.sort !== 'none' || widget.limit > 0) {
+      warnings.add('Pengaturan sort dan Top-N/limit pada chart "' + widget.title + '" tidak direplikasi dalam definisi visual Power BI.')
+    }
+    if (widget.comparisonType && widget.comparisonType !== 'none' && widget.comparisonType !== 'target') {
+      warnings.add('Mode perbandingan "' + widget.comparisonType + '" pada chart "' + widget.title + '" belum direplikasi sebagai kalkulasi atau filter Power BI.')
+    }
+    if (widget.comparisonType === 'target' && widget.comparisonValue !== undefined) {
+      warnings.add('Target pada chart "' + widget.title + '" menjadi seri measure tambahan, bukan garis referensi konstan seperti di DASHCRAFT.')
+    }
+    if (widget.chartType === 'scatter' && !widget.secondaryValueFieldId) {
+      warnings.add('Scatter chart "' + widget.title + '" tidak memiliki field X numerik terpisah; kategori akan dipakai sebagai sumbu X.')
+    }
+  }
+
+  for (const widget of visibleWidgets) {
+    if (widget.kind !== 'kpi') continue
+    if (widget.comparisonType === 'period' || widget.comparisonType === 'category') {
+      warnings.add('Perbandingan "' + widget.comparisonType + '" pada KPI "' + widget.title + '" belum direplikasi di semantic model Power BI.')
+    }
+  }
+
+  warnings.add('Dataset sumber dimasukkan ke satu tabel datar bernama Dataset. Relasi antartabel dan date table khusus tidak dibuat otomatis.')
+  return [...warnings]
+}
+
 function buildReportFiles(
   folderName: string,
   dashboard: Dashboard,
   dataset: Dataset,
   visuals: PowerBiVisual[],
+  compatibilityWarnings: string[],
 ): ZipEntry[] {
   const reportFolder = folderName + '.Report'
   const pageId = newProjectId()
@@ -664,6 +737,9 @@ function buildReportFiles(
       'Report visuals generated: ' + visuals.length,
       '',
       'Open the .pbip file from Power BI Desktop. The project includes the uploaded source rows in its Power Query expression, so it does not require the original CSV/XLSX file to be present.',
+      '',      '## Compatibility notes',
+      '',
+      ...(compatibilityWarnings.length ? compatibilityWarnings.map((warning) => '- ' + warning) : ['- No known lossy mapping was detected for this dashboard configuration.']),
       '',
       'This is a PBIP project archive, not a PBIX or PBIT file. Power BI Desktop may require the Power BI Project and enhanced PBIR preview features to be enabled.',
       '',
@@ -685,7 +761,8 @@ export function buildPowerBiProjectEntries(dashboard: Dashboard, dataset: Datase
   const catalog = createMeasureCatalog(dashboard, fields)
   const semanticEntries = buildSemanticModelFiles(folderName, dataset, fields, catalog)
   const visuals = buildVisuals(dashboard, fields, catalog)
-  const reportEntries = buildReportFiles(folderName, dashboard, dataset, visuals)
+  const compatibilityWarnings = buildPowerBiExportWarnings(dashboard, dataset)
+  const reportEntries = buildReportFiles(folderName, dashboard, dataset, visuals, compatibilityWarnings)
 
   return [
     ...semanticEntries,
@@ -709,7 +786,11 @@ export function buildPowerBiProjectEntries(dashboard: Dashboard, dataset: Datase
         '',
         '- .Report/definition/ contains the enhanced PBIR report and visual definitions.',
         '- .SemanticModel/definition/ contains the TMDL model and the embedded source data.',
-        '- Native slicers are generated for the dashboard filter fields; the report uses Power BI cross-filter interactions.',
+        '- Native slicers are generated for supported dashboard filter fields; the report uses Power BI cross-filter interactions.',
+        '',
+        '## Compatibility notes',
+        '',
+        ...(compatibilityWarnings.length ? compatibilityWarnings.map((warning) => '- ' + warning) : ['- No known lossy mapping was detected for this dashboard configuration.']),
         '',
         'The ZIP contains editable project source, not a compiled PBIX or a PBIT template.',
         'Open and save once in Power BI Desktop to let Desktop normalize any version-specific metadata.',
