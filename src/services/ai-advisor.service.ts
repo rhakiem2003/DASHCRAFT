@@ -96,7 +96,7 @@ export function buildAiSafePeriodSummary(periodAnalysis?: InsightPeriodAnalysis)
 
   return {
     grain: periodAnalysis.mode === 'month' ? 'per bulan' : 'per tanggal',
-    range: first && last ? first.label + ' – ' + last.label : undefined,
+    range: first && last ? first.key === last.key ? first.label : first.label + ' – ' + last.label : undefined,
     dateField: periodAnalysis.dateLabel,
     metric: periodAnalysis.metricLabel,
     aggregation: periodAnalysis.metricMode === 'average' ? 'rata-rata' : 'total',
