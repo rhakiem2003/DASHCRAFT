@@ -50,5 +50,10 @@
     "typescript": "~7.0.2",
     "vite": "^8.3.6",
     "vitest": "^5.1.0"
+  },
+  "overrides": {
+    "pptxgenjs": {
+      "image-size": "npm:@localnerve/image-size@2.1.5"
+    }
   }
 }
