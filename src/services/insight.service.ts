@@ -602,7 +602,6 @@ export function buildAutoInsights(dataset: Dataset): string[] {
       const missingMetricMonths = months.filter(([, bucket]) => bucket.count === 0).length
       const validMetricRows = months.reduce((sum, [, bucket]) => sum + bucket.count, 0)
       const datedRows = months.reduce((sum, [, bucket]) => sum + bucket.datedRows, 0)
-      const metricCoverage = datedRows > 0 ? (validMetricRows / datedRows) * 100 : 0
       insights.push(formatInsight(
         change === null
           ? 'Perubahan ' + periodLabel.toLowerCase() + primaryMetric.column.displayName + ' dari ' + first[0] + ' ke ' + last[0] +
