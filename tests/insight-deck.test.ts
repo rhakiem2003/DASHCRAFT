@@ -319,6 +319,14 @@ describe('buildInsightSlides', () => {
     expect(categoryInsight).toContain('Penahan penurunan terbesar: A naik 120')
     expect(categoryInsight).toContain('Label Kategori tersedia pada')
     expect(categoryInsight).not.toContain('A menjadi pendorong kenaikan terbesar')
+
+    const blankCategoryDataset: Dataset = {
+      ...driverDataset,
+      rows: driverRows.map((row, index) => index === 0 ? { ...row, category: '' } : row),
+    }
+    const blankCategoryInsight = buildAutoInsights(blankCategoryDataset)
+      .find((insight) => insight.includes('Kategori: B mengalami penurunan terbesar'))
+    expect(blankCategoryInsight).toContain('Label Kategori tersedia pada 29/30 baris metrik valid')
   })
 
   it('labels unit-price monthly averages correctly and keeps months without valid metrics visible in coverage', () => {
@@ -346,6 +354,28 @@ describe('buildInsightSlides', () => {
     expect(monthlyInsight).toContain('1 bulan tidak memiliki nilai metrik valid')
     expect(monthlyInsight).toContain('rata-rata bulanan')
     expect(monthlyInsight).not.toContain('total bulanan')
+  })
+
+  it('counts calendar months beyond the former 1,200-month cap without materializing empty buckets', () => {
+    const longRangeColumns: DatasetColumn[] = [
+      { id: 'date', originalName: 'Order Date', displayName: 'Tanggal Order', type: 'date', nullCount: 0, distinctCount: 2, sampleValues: [], inferenceConfidence: 1, typeMismatchCount: 0 },
+      { id: 'sales', originalName: 'Sales', displayName: 'Sales', type: 'number', nullCount: 0, distinctCount: 2, sampleValues: [10, 20], inferenceConfidence: 1, typeMismatchCount: 0 },
+    ]
+    const longRangeRows = [
+      { date: '1900-01-15', sales: 10 },
+      { date: '2001-12-15', sales: 20 },
+    ]
+    const longRangeDataset: Dataset = {
+      ...dataset,
+      rowCount: longRangeRows.length,
+      columns: longRangeColumns,
+      rows: longRangeRows,
+    }
+
+    const monthlyInsight = buildAutoInsights(longRangeDataset)
+      .find((insight) => insight.includes('Sales berubah naik 100%'))
+    expect(monthlyInsight).toContain('1.224 bulan kalender dalam rentang')
+    expect(monthlyInsight).toContain('1.222 bulan tidak memiliki nilai metrik valid')
   })
 
   it('detects monthly movement, IQR outliers, category concentration, and correlation without AI', () => {
