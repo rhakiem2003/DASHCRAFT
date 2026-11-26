@@ -920,6 +920,38 @@
   grid-row: 1;
 }
 
+/* PDF captures use the entire Freeform canvas, not only its scroll viewport. */
+.dashboard-workspace[data-pdf-capture="true"] {
+  height: auto !important;
+  min-height: 0;
+  overflow: visible !important;
+  grid-template-rows: auto !important;
+}
+.dashboard-workspace[data-pdf-capture="true"] .dashboard-main {
+  display: block !important;
+  height: auto !important;
+  min-height: 0;
+  overflow: visible !important;
+}
+.dashboard-workspace[data-pdf-capture="true"] .dashboard-fit-content {
+  display: block !important;
+  height: auto !important;
+  flex: none !important;
+  overflow: visible !important;
+}
+.dashboard-workspace[data-pdf-capture="true"] .freeform-workspace,
+.dashboard-workspace[data-pdf-capture="true"] .dashboard-visual-grid {
+  height: auto !important;
+  min-height: 0;
+  overflow: visible !important;
+}
+.dashboard-workspace[data-pdf-capture="true"] .freeform-workspace > div.relative {
+  flex: 0 0 auto;
+}
+.dashboard-workspace[data-pdf-capture="true"] .dashboard-sheetbar {
+  display: none !important;
+}
+
 /* Dashboard side panels stay outside the canvas and slide in from opposite screen edges. */
 .dashboard-workspace {
   display: grid;
