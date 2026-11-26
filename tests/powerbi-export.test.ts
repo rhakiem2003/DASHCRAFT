@@ -292,6 +292,15 @@ describe('Power BI PBIP export', () => {
     }
 
     const warnings = buildPowerBiExportWarnings(compatibilityDashboard, dataset)
+    const exportedEntries = buildPowerBiProjectEntries(compatibilityDashboard, dataset)
+    const countVisual = exportedEntries
+      .filter((entry) => entry.path.endsWith('/visual.json'))
+      .map((entry) => JSON.parse(String(entry.content)))
+      .find((item) =>
+        item.visual.visualType === 'columnChart'
+        && item.visual.query.queryState.Y?.projections?.[0]?.field?.Measure?.Property === 'Row Count',
+      )
+    expect(countVisual).toBeTruthy()
     expect(warnings.some((warning) => warning.includes('Orders per Month') && warning.includes('field nilai'))).toBe(false)
     expect(warnings.some((warning) => warning.includes('Pengelompokan tanggal month') && warning.includes('Orders per Month'))).toBe(true)
     expect(warnings.some((warning) => warning.includes('sort dan Top-N') && warning.includes('Orders per Month'))).toBe(true)
