@@ -2,6 +2,7 @@ import { useState, type RefObject } from 'react'
 import { toast } from 'sonner'
 import type { Dashboard } from '@/domain/dashboard.types'
 import type { Dataset, DatasetRow } from '@/domain/dataset.types'
+import { EMPTY_FILTER_STATE, type ActiveFilterState } from '@/domain/filter.types'
 import {
   buildCsv,
   buildExportFileName,
@@ -15,17 +16,20 @@ import {
   type PdfLayout,
 } from '@/services/export.service'
 import { buildPowerBiProjectZip } from '@/services/powerbi-export.service'
+import { buildDashboardExcelBlob } from '@/services/excel-export.service'
 import { generateDashboardVbaExport, type DashboardVbaExport } from '@/services/dashboard-vba-export.service'
 
 export function useDashboardExport({
   dashboard,
   dataset,
   filteredRows,
+  filterState,
   targetRef,
 }: {
   dashboard: Dashboard | null
   dataset: Dataset | null
   filteredRows: DatasetRow[]
+  filterState: ActiveFilterState
   targetRef: RefObject<HTMLDivElement | null>
 }) {
   const [busy, setBusy] = useState<ExportFormat | null>(null)
@@ -69,6 +73,44 @@ export function useDashboardExport({
         toast.error('Ekspor CSV gagal', {
           description: 'Coba lagi setelah filter diterapkan ulang.',
         })
+      }
+      return
+    }
+
+    if (format === 'xlsx') {
+      if (!canExportXlsx) {
+        toast.info('Dataset belum siap untuk ekspor Excel')
+        return
+      }
+      setBusy(format)
+      try {
+        let snapshot: { dataUrl: string; width: number; height: number } | undefined
+        const node = targetRef.current
+        if (node && canExportImage) {
+          await waitForVisuals()
+          snapshot = {
+            dataUrl: await captureNodeAsPng(node),
+            width: node.scrollWidth,
+            height: node.scrollHeight,
+          }
+        }
+        const blob = buildDashboardExcelBlob(
+          dashboard,
+          dataset,
+          filteredRows,
+          filterState ?? EMPTY_FILTER_STATE,
+          snapshot,
+        )
+        downloadBlob(blob, buildExportFileName(dashboard.name, 'xlsx'))
+        toast.success('Workbook Excel (.xlsx) diunduh', {
+          description: 'Workbook memuat data sumber, ringkasan filter, dan snapshot dashboard statis.',
+        })
+      } catch (cause) {
+        toast.error('Ekspor Excel gagal', {
+          description: cause instanceof Error ? cause.message : 'Periksa dataset lalu coba lagi.',
+        })
+      } finally {
+        setBusy(null)
       }
       return
     }
