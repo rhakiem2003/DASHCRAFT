@@ -87,11 +87,18 @@ export function useDashboardExport({
         let snapshot: { dataUrl: string; width: number; height: number } | undefined
         const node = targetRef.current
         if (node && canExportImage) {
-          await waitForVisuals()
-          snapshot = {
-            dataUrl: await captureNodeAsPng(node),
-            width: node.scrollWidth,
-            height: node.scrollHeight,
+          const previousExporting = node.dataset.exporting
+          node.dataset.exporting = 'true'
+          try {
+            await waitForVisuals()
+            snapshot = {
+              dataUrl: await captureNodeAsPng(node),
+              width: node.scrollWidth,
+              height: node.scrollHeight,
+            }
+          } finally {
+            if (previousExporting === undefined) delete node.dataset.exporting
+            else node.dataset.exporting = previousExporting
           }
         }
         const blob = buildDashboardExcelBlob(
