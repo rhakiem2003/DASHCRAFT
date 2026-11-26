@@ -47,10 +47,10 @@ function buildSpeakerNotes(deck: InsightDeckData, detail: string): string {
   const fields = deck.dataset.columns.map((column) => column.displayName).join(', ')
   const filters = deck.dashboard.filters.flatMap((filter) => {
     if (filter.kind === 'category') {
-      const selected = deck.filterState.categoryValues[filter.fieldId] ?? []
+      const selected = deck.filterState?.categoryValues?.[filter.fieldId] ?? []
       return selected.length ? [filter.label + ': ' + selected.join(', ')] : []
     }
-    const range = deck.filterState.dateRanges[filter.fieldId] ?? {}
+    const range = deck.filterState?.dateRanges?.[filter.fieldId] ?? {}
     if (!range.start && !range.end) return []
     return [filter.label + ': ' + (range.start || 'tanpa batas awal') + ' – ' + (range.end || 'tanpa batas akhir')]
   })
