@@ -26,7 +26,7 @@ npm run dev
 5. Edit visual lewat panel kanan, tambah/duplikat/hapus visual, dan gunakan filter global.
 6. Klik **Simpan** untuk menyimpan dashboard ke IndexedDB browser.
 7. Kelola dashboard di **Dashboard Saya**: buka, ganti nama, duplikat, atau hapus.
-8. Ekspor dashboard sebagai PNG, PDF, CSV (hanya baris terfilter), Excel dashboard `.xlsm` (impor module `.bas` dan jalankan macro), atau Power BI Project `.pbip`. Insight juga dapat diekspor sebagai presentasi `.pptx`.
+8. Ekspor dashboard sebagai PNG, PDF, CSV (hanya baris terfilter), workbook Excel `.xlsx` (data sumber, ringkasan berdasarkan filter aktif, dan snapshot dashboard statis), Excel dashboard starter `.xlsm` (impor module `.bas` dan jalankan macro), atau Power BI Project `.pbip`. Insight juga dapat diekspor sebagai presentasi `.pptx`.
 
 ## Penyimpanan dan ekspor
 
@@ -34,7 +34,7 @@ npm run dev
 - Dashboard disimpan hanya saat tombol **Simpan** diklik; badge menunjukkan “Belum disimpan” atau “Tersimpan”.
 - Filter terakhir ikut tersimpan dan dipulihkan saat dashboard dibuka kembali.
 - **Pengaturan → Hapus seluruh data lokal** menghapus semua dataset dan dashboard di browser ini.
-- PNG/PDF menangkap area judul, filter, dan visual; kontrol editor tidak ikut. PDF hasil scan dan gambar menggunakan OCR bahasa Inggris untuk pengenalan tabel, sehingga label dan angka hasil OCR harus diverifikasi.
+- PNG/PDF menangkap area judul, filter, dan visual; kontrol editor tidak ikut. Ekspor `.xlsx` berisi snapshot statis, bukan dashboard interaktif yang identik dengan aplikasi. Untuk PivotTable/PivotChart dan slicer Excel, gunakan starter `.xlsm` bersama modul VBA; hasilnya tetap perlu diperiksa dan disesuaikan di Excel. PDF hasil scan dan gambar menggunakan OCR bahasa Inggris untuk pengenalan tabel, sehingga label dan angka hasil OCR harus diverifikasi.
 - CSV memakai nama tampilan kolom, seluruh kolom, nilai ternormalisasi, dan hanya baris yang lolos filter.
 - Teks CSV yang diawali karakter formula spreadsheet (\`=\`, \`+\`, \`-\`, atau \`@\`) diberi awalan teks agar tidak langsung dieksekusi ketika dibuka di aplikasi spreadsheet.
 
