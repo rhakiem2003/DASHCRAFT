@@ -11,6 +11,8 @@ import { buildExportFileName } from './export.service'
 import { buildInsightSlides } from './insight-deck.service'
 import { buildInsightEvidence, type InsightEvidence } from './insight-evidence.service'
 import { getContrastRatio } from './color-harmony.service'
+import { getInteractionFilters } from './filter.service'
+import { EMPTY_FILTER_STATE } from '@/domain/filter.types'
 
 const W = 13.333
 const H = 7.5
@@ -41,6 +43,38 @@ function partsOf(text: string): InsightPart[] {
 function cleanText(value: string, max = 180): string {
   const normalized = value.replace(/\s+/g, ' ').trim()
   return normalized.length > max ? normalized.slice(0, max - 1) + '…' : normalized
+}
+
+function buildSpeakerNotes(deck: InsightDeckData, detail: string): string {
+  const fields = deck.dataset.columns.map((column) => column.displayName).join(', ')
+  const filterState = {
+    categoryValues: deck.filterState?.categoryValues ?? EMPTY_FILTER_STATE.categoryValues,
+    dateRanges: deck.filterState?.dateRanges ?? EMPTY_FILTER_STATE.dateRanges,
+  }
+  const filters = getInteractionFilters(
+    deck.dashboard.filters,
+    deck.dataset.columns,
+    filterState,
+  ).flatMap((filter) => {
+    if (filter.kind === 'category') {
+      const selected = filterState.categoryValues[filter.fieldId] ?? []
+      return selected.length ? [filter.label + ': ' + selected.join(', ')] : []
+    }
+    const range = filterState.dateRanges[filter.fieldId] ?? {}
+    if (!range.start && !range.end) return []
+    return [filter.label + ': ' + (range.start || 'tanpa batas awal') + ' – ' + (range.end || 'tanpa batas akhir')]
+  })
+
+  return [
+    detail,
+    'Sumber data: ' + deck.dataset.sourceFileName + '. Dataset "' + deck.dataset.name + '" memiliki ' +
+      deck.dataset.rowCount + ' baris sumber dan ' + deck.dataset.columns.length + ' kolom.',
+    'Baris sumber: ' + deck.dataset.rowCount + '; baris dalam analisis slide ini: ' + deck.rows.length + '.',
+    'Cakupan analisis slide ini: ' + deck.rows.length + ' baris setelah filter. Filter aktif: ' +
+      deck.activeFilterCount + (filters.length ? ' (' + filters.join('; ') + ')' : '.'),
+    'Kolom dataset: ' + fields + '.',
+    'Catatan metode: angka dihitung dari data yang tersedia dan baris yang masuk cakupan analisis; nilai kosong tidak dianggap sebagai nol. Temuan deskriptif tidak membuktikan sebab-akibat.',
+  ].join('\n\n')
 }
 
 function getCanvasColor(deck: InsightDeckData, theme: DashboardThemeColors): string {
@@ -307,23 +341,40 @@ function addEditableTable(slide: pptxgen.Slide, labels: string[], series: Array<
   const headers = ['Kategori', ...series.map((item) => item.name)]
   const rowData = labels.slice(0, maxRows).map((label, index) => [label, ...series.map((item) => item.values[index] === null || item.values[index] === undefined ? '—' : formatNumber(item.values[index]!))])
   const rows = [headers, ...rowData]
-  const colW = w / Math.max(1, headers.length)
-  const rowH = h / Math.max(1, rows.length)
-  rows.forEach((row, rowIndex) => row.forEach((cell, colIndex) => {
-    const cx = x + colIndex * colW
-    const cy = y + rowIndex * rowH
-    slide.addShape('rect', {
-      x: cx, y: cy, w: colW, h: rowH,
+  const columnWidth = w / Math.max(1, headers.length)
+  const rowHeight = h / Math.max(1, rows.length)
+  const border = { type: 'solid' as const, color: hex(blend(theme.text, theme.card, 0.86)), pt: 0.5 }
+  const tableRows = rows.map((row, rowIndex) => row.map((cell, colIndex) => ({
+    text: String(cell),
+    options: {
       fill: { color: hex(rowIndex === 0 ? blend(theme.card, theme.accent, 0.12) : theme.card) },
-      line: { color: hex(blend(theme.text, theme.card, 0.86)), width: 0.5 },
-    })
-    slide.addText(String(cell), {
-      x: cx + 0.08, y: cy + 0.025, w: colW - 0.16, h: rowH - 0.05,
-      fontFace: FONT_BODY, fontSize: rowIndex === 0 ? 8 : 8.5,
-      bold: rowIndex === 0, color: hex(theme.text), margin: 0,
-      valign: 'middle', fit: 'shrink',
-    })
-  }))
+      color: hex(theme.text),
+      fontFace: FONT_BODY,
+      fontSize: rowIndex === 0 ? 8 : 8.5,
+      bold: rowIndex === 0,
+      align: colIndex === 0 ? 'left' as const : 'right' as const,
+      valign: 'middle' as const,
+      margin: [0.025, 0.08, 0.025, 0.08] as [number, number, number, number],
+      border,
+      breakLine: false,
+    },
+  })))
+
+  // Native PowerPoint table object: users can select/edit cells in PowerPoint
+  // instead of having to modify a grid of independent rectangles and textboxes.
+  slide.addTable(tableRows, {
+    x, y, w, h,
+    colW: Array(headers.length).fill(columnWidth),
+    rowH: Array(rows.length).fill(rowHeight),
+    fontFace: FONT_BODY,
+    fontSize: 8.5,
+    color: hex(theme.text),
+    fill: { color: hex(theme.card) },
+    border,
+    margin: [0.025, 0.08, 0.025, 0.08],
+    valign: 'middle',
+    autoPage: false,
+  })
 }
 
 function addPeriodAnalysisPage(
@@ -633,30 +684,110 @@ export async function exportInsightDeckToPptx(
   const periodSlides = slides.filter((item): item is Extract<InsightSlide, { kind: 'period' }> => item.kind === 'period')
   const charts = slides.filter((item): item is Extract<InsightSlide, { kind: 'visual' }> => item.kind === 'visual')
   let page = 1
-  addCover(presentation.addSlide(), deck, theme, findings.length)
+  const coverSlide = presentation.addSlide()
+  addCover(coverSlide, deck, theme, findings.length)
+  coverSlide.addNotes(buildSpeakerNotes(deck,
+    'SAMPUL — ' + deck.dashboard.name + '. Presentasi ini merangkum insight otomatis, analisis periode, KPI, dan visual dashboard.',
+  ))
   page += 1
-  addSummarySlide(presentation.addSlide(), deck, theme, page++)
+
+  const summarySlide = presentation.addSlide()
+  addSummarySlide(summarySlide, deck, theme, page++)
+  const kpiNotes = deck.kpis.slice(0, 6).map((widget) => {
+    const field = findDatasetColumn(deck.dataset.columns, widget.fieldId)
+    const secondary = findDatasetColumn(deck.dataset.columns, widget.secondaryFieldId)
+    const value = computeKpiMetric(deck.rows, widget.metric, field, secondary)
+    return widget.title + ': ' + formatNumber(value, widget.numberFormat) + ' (' + (field?.displayName ?? 'jumlah baris') + ').'
+  })
+  summarySlide.addNotes(buildSpeakerNotes(deck,
+    'RINGKASAN EKSEKUTIF\n' + (kpiNotes.length ? kpiNotes.join('\n') : 'Tidak ada KPI terlihat yang dapat diringkas.') +
+    '\n\nJumlah temuan otomatis: ' + findings.length + '.',
+  ))
+
   periodSlides.forEach((periodSlide) => {
     const chunkCount = Math.max(1, Math.ceil(periodSlide.analysis.buckets.length / 9))
     for (let chunkIndex = 0; chunkIndex < chunkCount; chunkIndex += 1) {
-      addPeriodAnalysisPage(presentation.addSlide(), periodSlide.analysis, deck, theme, page++, chunkIndex, chunkCount)
+      const periodPage = presentation.addSlide()
+      addPeriodAnalysisPage(periodPage, periodSlide.analysis, deck, theme, page++, chunkIndex, chunkCount)
+      const buckets = periodSlide.analysis.buckets.slice(chunkIndex * 9, chunkIndex * 9 + 9)
+      const bucketNotes = buckets.map((bucket) =>
+        bucket.label + ': ' + (bucket.value === null ? 'tidak ada nilai terukur' : formatNumber(bucket.value)) +
+        '; baris=' + bucket.rows + '; nilai valid=' + bucket.validRows +
+        '; coverage=' + formatNumber(bucket.coveragePct) + '%' +
+        '; perubahan=' + (bucket.delta === null ? 'tidak dibandingkan' : formatNumber(bucket.delta)),
+      )
+      periodPage.addNotes(buildSpeakerNotes(deck, [
+        'ANALISIS PERIODE — ' + periodSlide.analysis.metricLabel + ' (' + periodSlide.analysis.metricMode + ').',
+        'Rentang terpilih: ' + periodSlide.analysis.selectedRangeLabel + '. Mode: ' + periodSlide.analysis.mode + '.',
+        'Nilai valid: ' + periodSlide.analysis.validRows + ' dari ' + periodSlide.analysis.datedRows +
+          ' baris bertanggal (' + formatNumber(periodSlide.analysis.coveragePct) + '% coverage).',
+        'Perubahan bersih: ' + (periodSlide.analysis.netChange === null ? 'belum dapat dihitung' : formatNumber(periodSlide.analysis.netChange)) +
+          '; periode hilang: ' + periodSlide.analysis.missingBucketCount +
+          '; periode parsial awal/akhir: ' + periodSlide.analysis.partialStartPeriod + '/' + periodSlide.analysis.partialEndPeriod + '.',
+        'Bucket pada halaman ini:\n' + (bucketNotes.join('\n') || 'Tidak ada bucket.'),
+        'Periode tanpa nilai tidak diperlakukan sebagai nol.',
+      ].join('\n\n')))
     }
   })
+
   findings.forEach((insight) => {
     const slide = presentation.addSlide()
     addInsightSlide(slide, insight, deck, theme, page++)
+    slide.addNotes(buildSpeakerNotes(deck,
+      'TEMUAN — ' + insight.label + '\n\n' + insight.text +
+      '\n\nTeks temuan sumber sebelum edit pengguna:\n' + insight.evidenceText,
+    ))
     if (!insight.chart) {
       const evidence = buildInsightEvidence(insight.evidenceText, deck.dataset, deck.rows)
       if (evidence) {
-        addFindingEvidencePage(presentation.addSlide(), evidence, deck, theme, page++, insight.label)
+        const evidenceSlide = presentation.addSlide()
+        addFindingEvidencePage(evidenceSlide, evidence, deck, theme, page++, insight.label)
+        evidenceSlide.addNotes(buildSpeakerNotes(deck,
+          'BUKTI BARIS SUMBER — ' + insight.label + '\n' +
+          evidence.summary + '\n' + evidence.method +
+          '\nKolom bukti: ' + evidence.columns.join(', ') +
+          (evidence.totalMatchingRows > 0
+            ? '\nContoh yang ditampilkan: ' + evidence.samples.length +
+              ' dari ' + evidence.totalMatchingRows + ' baris yang cocok.'
+            : '\nContoh yang ditampilkan: ' + evidence.samples.length +
+              ' contoh umum dataset; tidak ada baris yang dipastikan cocok dengan temuan.'),
+        ))
       }
     }
   })
+
   const advice = presentation.addSlide()
   addAdviceSlide(advice, deck, theme, page++, findings)
+  const savedAiAdvice = deck.dashboard.insightEdits?.['ai-advice'] ?? ''
+  advice.addNotes(buildSpeakerNotes(deck,
+    'SARAN & LANGKAH BERIKUTNYA\n' +
+    findings.map((item) => {
+      const action = partsOf(item.text).find((part) => part.label === 'Tindakan')?.value
+      return action ? '- ' + action : ''
+    }).filter(Boolean).join('\n') +
+    (savedAiAdvice ? '\n\nInsight AI tersimpan:\n' + savedAiAdvice : '\n\nTidak ada teks Insight AI tersimpan pada dashboard saat ekspor.'),
+  ))
+
   charts.forEach((item) => {
-    addChartSlide(presentation.addSlide(), item.chart, deck, theme, page++)
+    const slide = presentation.addSlide()
+    addChartSlide(slide, item.chart, deck, theme, page++)
+    const widget = item.chart
+    const category = findDatasetColumn(deck.dataset.columns, widget.categoryFieldId)
+    const value = findDatasetColumn(deck.dataset.columns, widget.valueFieldId)
+    const series = findDatasetColumn(deck.dataset.columns, widget.seriesFieldId)
+    const secondary = findDatasetColumn(deck.dataset.columns, widget.secondaryValueFieldId)
+    slide.addNotes(buildSpeakerNotes(deck, [
+      'VISUAL DASHBOARD — ' + widget.title + '.',
+      'Jenis: ' + widget.chartType + '; agregasi: ' + widget.aggregation + '; kategori: ' +
+        (category?.displayName ?? 'tidak ditentukan') + '; nilai: ' + (value?.displayName ?? 'jumlah baris') + '.',
+      'Series: ' + (series?.displayName ?? 'tidak ada') +
+        '; nilai sekunder: ' + (secondary?.displayName ?? 'tidak ada') +
+        '; date grouping: ' + widget.dateGroup + '; sort: ' + widget.sort + '; limit: ' + widget.limit + '.',
+      'Perbandingan: ' + (widget.comparisonType ?? 'none') +
+        (widget.comparisonValue !== undefined ? ' (' + widget.comparisonValue + ')' : '') + '.',
+    ].join('\n')))
   })
+
   const closing = presentation.addSlide()
   addBase(closing, deck, theme, page, 'Analisis selesai · keputusan tetap berbasis bukti', 'PENUTUP')
   addCard(closing, theme, M, 1.62, 12.16, 2.2)
@@ -668,6 +799,9 @@ export async function exportInsightDeckToPptx(
     x: M + 0.32, y: 2.78, w: 11.2, h: 0.62,
     fontFace: FONT_BODY, fontSize: 12, color: hex(theme.text), margin: 0, fit: 'shrink',
   })
+  closing.addNotes(buildSpeakerNotes(deck,
+    'PENUTUP — Periksa cakupan, nilai valid, periode hilang, dan batas interpretasi sebelum menggunakan temuan sebagai dasar keputusan.',
+  ))
   const fileName = buildExportFileName(deck.dashboard.name, 'pptx')
   await presentation.writeFile({ fileName })
 }
