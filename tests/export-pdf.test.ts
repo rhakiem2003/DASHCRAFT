@@ -51,8 +51,8 @@ describe('PDF export', () => {
     expect(bytes.length).toBeLessThan(WIDTH * HEIGHT * 3)
   })
 
-  it('fills the whole A4 page with a single full-bleed image', async () => {
-    const pdf = await createDashboardPdf(dataUrl, WIDTH, HEIGHT * 6)
+  it('contains the capture without stretching it to the A4 page ratio', async () => {
+    const pdf = await createDashboardPdf(dataUrl, WIDTH, HEIGHT)
     const bytes = Buffer.from(pdf.output('arraybuffer'))
     const text = bytes.toString('latin1')
 
@@ -61,10 +61,23 @@ describe('PDF export', () => {
     const ctm = decodedStreams(bytes).match(/([\d.]+) 0 0 ([\d.]+) ([\d.]+) ([\d.]+) cm/)
     expect(ctm).not.toBeNull()
     const [, scaleX, scaleY, offsetX, offsetY] = ctm!
-    expect(Number(scaleX)).toBeCloseTo(841.89, 0)
-    expect(Number(scaleY)).toBeCloseTo(595.28, 0)
-    expect(Number(offsetX)).toBe(0)
-    expect(Number(offsetY)).toBe(0)
+    expect(Number(scaleX)).toBeCloseTo(Number(scaleY), 1)
+    expect(Number(offsetX)).toBeGreaterThan(100)
+    expect(Number(offsetY)).toBeCloseTo(0, 1)
+  })
+
+  it('centers a square capture on portrait A4 without changing its proportions', async () => {
+    const pdf = await createDashboardPdf(dataUrl, WIDTH, HEIGHT, 'mobile')
+    const bytes = Buffer.from(pdf.output('arraybuffer'))
+    const text = bytes.toString('latin1')
+    const ctm = decodedStreams(bytes).match(/([\d.]+) 0 0 ([\d.]+) ([\d.]+) ([\d.]+) cm/)
+    expect(ctm).not.toBeNull()
+    const [, scaleX, scaleY, offsetX, offsetY] = ctm!
+    expect(pdf.internal.pageSize.getWidth()).toBeLessThan(pdf.internal.pageSize.getHeight())
+    expect(Number(scaleX)).toBeCloseTo(Number(scaleY), 1)
+    expect(Number(offsetX)).toBeCloseTo(0, 1)
+    expect(Number(offsetY)).toBeGreaterThan(100)
+    expect(text).toContain('/Subtype /Image')
   })
 
   it('rejects an invalid capture size', async () => {

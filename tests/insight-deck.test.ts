@@ -392,6 +392,73 @@ describe('buildInsightSlides', () => {
       if (existsSync(fileName)) unlinkSync(fileName)
     }
   })
+  it('exports combo visuals as separate native column and line chart types', async () => {
+    const comboDataset: Dataset = {
+      ...dataset,
+      columns: [
+        ...columns,
+        { id: 'cost', originalName: 'Cost', displayName: 'Cost', type: 'number', nullCount: 0, distinctCount: 2, sampleValues: [40, 60], inferenceConfidence: 1, typeMismatchCount: 0 },
+      ],
+      rows: [
+        { month: '2026-01-01', branch: 'Jakarta', sales: 120, cost: 40 },
+        { month: '2026-02-01', branch: 'Bandung', sales: 180, cost: 60 },
+      ],
+    }
+    const comboDashboard: Dashboard = {
+      ...dashboard,
+      name: 'DASHCRAFT PPTX Combo Test',
+      widgets: [{
+        id: 'sales-cost-combo',
+        kind: 'chart',
+        title: 'Sales and Cost',
+        visible: true,
+        order: 0,
+        chartType: 'combo',
+        categoryFieldId: 'month',
+        valueFieldId: 'sales',
+        secondaryValueFieldId: 'cost',
+        aggregation: 'sum',
+        secondaryAggregation: 'sum',
+        dateGroup: 'month',
+        sort: 'ascending',
+        limit: 12,
+      }],
+    }
+    const slides = buildInsightSlides(comboDashboard, comboDataset)
+    const deck: InsightDeckData = {
+      dashboard: comboDashboard,
+      dataset: comboDataset,
+      rows: comboDataset.rows,
+      filterState: {} as InsightDeckData['filterState'],
+      onFilterSelect: () => undefined,
+      kpis: [],
+      activeFilterCount: 0,
+      totalSlides: slides.length,
+      totalFindings: slides.filter((slide) => slide.kind === 'finding').length,
+      onStart: () => undefined,
+      onResetFilters: () => undefined,
+    }
+    const fileName = buildExportFileName(comboDashboard.name, 'pptx')
+
+    try {
+      await exportInsightDeckToPptx(deck, DASHBOARD_THEME_PRESETS.blue)
+      const zip = await JSZip.loadAsync(readFileSync(fileName))
+      const chartEntries = Object.values(zip.files).filter((entry) =>
+        entry.name.startsWith('ppt/charts/chart') && entry.name.endsWith('.xml'),
+      )
+      expect(chartEntries).toHaveLength(1)
+      const chartXml = await chartEntries[0]!.async('string')
+      expect(chartXml).toContain('<c:barChart>')
+      expect(chartXml).toContain('<c:lineChart>')
+      expect(chartXml).toContain('<c:v>120</c:v>')
+      expect(chartXml).toContain('<c:v>40</c:v>')
+      expect(chartXml).toContain('<c:v>180</c:v>')
+      expect(chartXml).toContain('<c:v>60</c:v>')
+    } finally {
+      if (existsSync(fileName)) unlinkSync(fileName)
+    }
+  })
+
   it('exports a valid editable PowerPoint package with native chart objects', async () => {
     const exportDashboard = { ...dashboard, name: 'DASHCRAFT PPTX Smoke Test' }
     const exportSlides = buildInsightSlides(exportDashboard, dataset)

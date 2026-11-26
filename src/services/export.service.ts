@@ -157,7 +157,14 @@ export async function createDashboardPdf(
   if (!(width > 0) || !(height > 0) || !Number.isFinite(width / height)) {
     throw new Error('Ukuran gambar dashboard tidak valid.')
   }
-  pdf.addImage(dataUrl, 'PNG', 0, 0, pageWidth, pageHeight)
+  // Keep the capture's aspect ratio. A stretched dashboard makes chart
+  // geometry and text visibly distorted in the exported document.
+  const scale = Math.min(pageWidth / width, pageHeight / height)
+  const imageWidth = width * scale
+  const imageHeight = height * scale
+  const x = (pageWidth - imageWidth) / 2
+  const y = (pageHeight - imageHeight) / 2
+  pdf.addImage(dataUrl, 'PNG', x, y, imageWidth, imageHeight)
 
   return pdf
 }

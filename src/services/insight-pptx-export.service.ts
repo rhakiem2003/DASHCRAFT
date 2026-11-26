@@ -414,13 +414,15 @@ function addNativeChart(slide: pptxgen.Slide, chart: ChartWidgetConfig, deck: In
         labels: prepared.labels,
         values: series.values,
       }))
-  slide.addChart(chartType, chartData, {
+  const primaryColor = chart.cardStyle?.accent ? hex(chart.cardStyle.accent) : hex(theme.charts[0] ?? theme.accent)
+  const secondaryColor = hex(theme.charts[1] ?? theme.accent)
+  const commonOptions = {
     x, y, w, h,
     catAxisLabelFontFace: FONT_BODY, catAxisLabelFontSize: 9,
     valAxisLabelFontFace: FONT_BODY, valAxisLabelFontSize: 8,
     showLegend: chartData.length > 1,
     showTitle: false,
-    chartColors: chart.cardStyle?.accent ? [hex(chart.cardStyle.accent), ...theme.charts.slice(1).map(hex)] : theme.charts.map(hex),
+    chartColors: chart.cardStyle?.accent ? [primaryColor, ...theme.charts.slice(1).map(hex)] : theme.charts.map(hex),
     showCatAxisTitle: false,
     showValAxisTitle: false,
     showLeaderLines: chart.chartType === 'pie',
@@ -437,7 +439,62 @@ function addNativeChart(slide: pptxgen.Slide, chart: ChartWidgetConfig, deck: In
     barGrouping: chart.stackMode === 'stacked' ? 'stacked' : 'clustered',
     barGapWidthPct: 65,
     layout: { x: 0.08, y: 0.05, w: 0.84, h: 0.8 },
-  })
+  }
+
+  // A combo chart has two measures with different visual encodings, not two
+  // clustered columns. Use a native bar + line chart so both series remain
+  // separately editable in PowerPoint.
+  if (chart.chartType === 'combo' && chart.secondaryValueFieldId && chartData.length >= 2) {
+    const primary = chartData[0]!
+    const secondary = chartData[1]!
+    const comboTypes = [
+      {
+        type: 'bar' as const,
+        data: [primary],
+        options: {
+          barDir: 'col' as const,
+          barGrouping: chart.stackMode === 'stacked' ? 'stacked' as const : 'clustered' as const,
+          chartColors: [primaryColor],
+        },
+      },
+      {
+        type: 'line' as const,
+        data: [secondary],
+        options: {
+          chartColors: [secondaryColor],
+          secondaryValAxis: true,
+          secondaryCatAxis: true,
+          lineSize: 2,
+          lineDataSymbol: 'circle' as const,
+          lineDataSymbolSize: 4,
+        },
+      },
+    ]
+    // PptxGenJS exposes multiple addChart overloads; its declarations currently
+    // resolve the combo-chart options overload as an array overload. The runtime
+    // API accepts (comboTypes, options), as documented for native combo charts.
+    const addComboChart = slide.addChart.bind(slide) as unknown as (
+      types: typeof comboTypes,
+      options: typeof commonOptions & {
+        valAxes: Array<Record<string, unknown>>
+        catAxes: Array<Record<string, unknown>>
+      },
+    ) => void
+    addComboChart(comboTypes, {
+      ...commonOptions,
+      valAxes: [
+        { valAxisLabelFontFace: FONT_BODY, valAxisLabelFontSize: 8 },
+        { valAxisLabelFontFace: FONT_BODY, valAxisLabelFontSize: 8, valGridLine: { style: 'none' as const } },
+      ],
+      catAxes: [
+        { catAxisLabelFontFace: FONT_BODY, catAxisLabelFontSize: 9 },
+        { catAxisHidden: true },
+      ],
+    })
+    return
+  }
+
+  slide.addChart(chartType, chartData, commonOptions)
 }
 
 function addChartSlide(slide: pptxgen.Slide, chart: ChartWidgetConfig, deck: InsightDeckData, theme: DashboardThemeColors, page: number) {
