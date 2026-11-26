@@ -470,7 +470,17 @@ function addNativeChart(slide: pptxgen.Slide, chart: ChartWidgetConfig, deck: In
         },
       },
     ]
-    slide.addChart(comboTypes, {
+    // PptxGenJS exposes multiple addChart overloads; its declarations currently
+    // resolve the combo-chart options overload as an array overload. The runtime
+    // API accepts (comboTypes, options), as documented for native combo charts.
+    const addComboChart = slide.addChart.bind(slide) as unknown as (
+      types: typeof comboTypes,
+      options: typeof commonOptions & {
+        valAxes: Array<Record<string, unknown>>
+        catAxes: Array<Record<string, unknown>>
+      },
+    ) => void
+    addComboChart(comboTypes, {
       ...commonOptions,
       valAxes: [
         { valAxisLabelFontFace: FONT_BODY, valAxisLabelFontSize: 8 },
