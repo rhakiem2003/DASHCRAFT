@@ -307,12 +307,18 @@ export function DashboardBuilderPage() {
         onAddTextbox={workspace.addTextbox}
         onAddContainer={workspace.addContainer}
         onSaveCustomLayout={(name) => {
-          saveCustomLayout(name, workspace.orderedWidgets.map(w => ({
-            widgetId: w.id,
-            span: w.kind === 'chart' || w.kind === 'kpi' ? w.span : undefined,
-            freeformPos: w.freeformPos
-          })))
-          toast.success(`Layout "${name}" disimpan.`)
+          try {
+            saveCustomLayout(name, workspace.orderedWidgets.map(w => ({
+              widgetId: w.id,
+              span: w.kind === 'chart' || w.kind === 'kpi' ? w.span : undefined,
+              freeformPos: w.freeformPos
+            })))
+            toast.success(`Layout "${name}" disimpan.`)
+          } catch (cause) {
+            toast.error('Preset layout gagal disimpan', {
+              description: cause instanceof Error ? cause.message : 'Penyimpanan browser tidak tersedia atau kuotanya penuh.',
+            })
+          }
         }}
         // Freeform control hooks
         onGridToggle={() => setShowGrid(!showGrid)}

@@ -40,14 +40,25 @@ function successResponse(): Response {
 }
 
 describe('AI dataset summary performance', () => {
-  it('keeps exact top categories for small categorical columns', async () => {
-    const dataset = await miniDataset()
+  it('keeps only categories meeting the three-record minimum', async () => {
+    const dataset = await buildTableDataset({
+      fileName: 'penjualan.csv',
+      fileType: 'csv',
+      tableTitle: 'Sheet1',
+      columns: ['Kota', 'Pendapatan'],
+      rows: [
+        ['Jakarta', 100],
+        ['Bandung', 150],
+        ['Jakarta', 80],
+        ['Jakarta', 90],
+        ['Surabaya', 200],
+      ],
+    })
     const summary = await buildAiSafeDatasetSummary(dataset) as {
       columns: Array<{ topCategories?: Array<{ label: string; count: number }> }>
     }
 
-    expect(summary.columns[0]?.topCategories?.[0]).toEqual({ label: 'Jakarta', count: 2 })
-    expect(summary.columns[0]?.topCategories).toHaveLength(3)
+    expect(summary.columns[0]?.topCategories).toEqual([{ label: 'Jakarta', count: 3 }])
   })
 
   it('stops category collection if the profiler distinct-count estimate is stale', async () => {

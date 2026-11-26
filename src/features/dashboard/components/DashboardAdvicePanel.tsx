@@ -26,6 +26,7 @@ export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filter
   const [mode, setMode] = useState<'auto' | 'ai'>('auto')
   const [showAllAutoInsights, setShowAllAutoInsights] = useState(false)
   const [aiAdvice, setAiAdvice] = useState(() => dashboard.insightEdits?.['ai-advice'] ?? '')
+  const [aiAdviceBeforeEdit, setAiAdviceBeforeEdit] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [editingInsightId, setEditingInsightId] = useState<string | null>(null)
@@ -56,10 +57,10 @@ export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filter
 
   async function generateAiAdvice() {
     const apiKey = window.sessionStorage.getItem(GEMINI_KEY_STORAGE)
-    if (!apiKey) return
+    if (!apiKey || editingAiAdvice) return
     setBusy(true)
     setError('')
-    setAiAdvice('')
+    // Keep the last successful advice visible until a replacement succeeds.
     // Let React paint the loading state before local aggregation starts.
     await new Promise<void>((resolve) => window.setTimeout(resolve, 0))
     try {
@@ -185,13 +186,13 @@ export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filter
           {!hasApiKey ? (
             <Button asChild variant="outline" size="sm"><Link to="/settings"><BrainCircuit className="size-4" /> Atur API key</Link></Button>
           ) : (
-            <Button size="sm" onClick={() => void generateAiAdvice()} disabled={busy}>
+            <Button size="sm" onClick={() => void generateAiAdvice()} disabled={busy || editingAiAdvice}>
               {busy ? <LoaderCircle className="size-4 animate-spin" /> : <Sparkles className="size-4" />}
               {busy ? 'Menganalisis…' : 'Buat insight AI'}
             </Button>
           )}
           {error ? <p role="alert" className="text-xs text-destructive">{error}</p> : null}
-          {aiAdvice ? (
+          {aiAdvice || editingAiAdvice ? (
             <div className="space-y-2 rounded-lg border bg-secondary/40 p-3">
               {editingAiAdvice ? (
                 <>
@@ -204,7 +205,7 @@ export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filter
                     className="w-full resize-y rounded-lg border bg-background p-3 font-sans text-xs leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
                   <div className="flex justify-end gap-2">
-                    <Button size="sm" variant="ghost" onClick={() => { setAiAdvice(savedAiAdvice); setEditingAiAdvice(false) }} disabled={savingInsight}><X className="size-3.5" />Batal</Button>
+                    <Button size="sm" variant="ghost" onClick={() => { setAiAdvice(aiAdviceBeforeEdit); setEditingAiAdvice(false) }} disabled={savingInsight}><X className="size-3.5" />Batal</Button>
                     <Button size="sm" onClick={() => void saveInsightEdit('ai-advice', aiAdvice)} disabled={savingInsight || !aiAdvice.trim()}>
                       <Save className="size-3.5" />{savingInsight ? 'Menyimpan…' : 'Simpan insight AI'}
                     </Button>
@@ -220,7 +221,7 @@ export function DashboardAdvicePanel({ dataset, dashboard, columns, rows, filter
                           <Save className="size-3.5" />Simpan insight AI
                         </Button>
                       ) : null}
-                      <Button size="sm" variant="outline" onClick={() => setEditingAiAdvice(true)}>
+                      <Button size="sm" variant="outline" onClick={() => { setAiAdviceBeforeEdit(aiAdvice); setEditingAiAdvice(true) }} disabled={busy}>
                         <Pencil className="size-3.5" />Edit insight
                       </Button>
                     </div>

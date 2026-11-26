@@ -2,7 +2,7 @@ import { useState, useRef, useLayoutEffect, useEffect, useMemo, forwardRef, useI
 import { Rnd } from 'react-rnd'
 import type { DatasetColumn, DatasetRow } from '@/domain/dataset.types'
 import type { ChartLayoutSize, ChartWidgetConfig, DashboardWidget } from '@/domain/dashboard.types'
-import { ensureFreeformPositions, findFreeformAlignment, FREEFORM_CANVAS_WIDTH, FREEFORM_GRID_SIZE, getFreeformCanvasHeight, snapFreeformToGrid, stackFreeformWidgetsForMobile } from '@/services/freeform-layout.service'
+import { appendWidgetHistoryCheckpoint, areWidgetSnapshotsEqual, ensureFreeformPositions, findFreeformAlignment, FREEFORM_CANVAS_WIDTH, FREEFORM_GRID_SIZE, getFreeformCanvasHeight, snapFreeformToGrid, stackFreeformWidgetsForMobile } from '@/services/freeform-layout.service'
 import type { ActiveFilterState, ChartFilterSelection } from '@/domain/filter.types'
 import { ChartCard } from './ChartCard'
 import { KpiCard } from './KpiCard'
@@ -119,6 +119,19 @@ export const FreeformCanvas = forwardRef<FreeformCanvasRef, FreeformCanvasProps>
   }, [fit, isEditing, mobileStacked])
 
   const positionedWidgets = useMemo(() => ensureFreeformPositions(widgets), [widgets])
+  const lastObservedWidgets = useRef<DashboardWidget[]>(positionedWidgets)
+
+  // External edits from the widget editor arrive through props. Record them
+  // before paint so an immediate Undo always has the previous widget state.
+  useLayoutEffect(() => {
+    if (areWidgetSnapshotsEqual(lastObservedWidgets.current, positionedWidgets)) return
+    lastObservedWidgets.current = positionedWidgets
+    const checkpoint = appendWidgetHistoryCheckpoint(history, historyIndex, positionedWidgets)
+    if (checkpoint.history !== history) {
+      setHistory(checkpoint.history)
+      setHistoryIndex(checkpoint.index)
+    }
+  }, [positionedWidgets, history, historyIndex])
   // Hidden cards remain persisted at their original coordinates, but must not
   // determine the height or scale of the visible canvas.
   const visibleWidgets = useMemo(
@@ -166,14 +179,11 @@ export const FreeformCanvas = forwardRef<FreeformCanvasRef, FreeformCanvasProps>
   }, [widgets, onWidgetsChange, positionedWidgets])
 
   function pushHistory(nextWidgets: DashboardWidget[]) {
-    const newHistory = history.slice(0, historyIndex + 1)
-    const currentSnapshot = newHistory[newHistory.length - 1] ?? []
-    const hasSameWidgets = currentSnapshot.length === positionedWidgets.length
-      && currentSnapshot.every((widget, index) => widget.id === positionedWidgets[index]?.id)
-    if (!hasSameWidgets) newHistory.push(positionedWidgets)
-    newHistory.push(nextWidgets)
-    setHistory(newHistory)
-    setHistoryIndex(newHistory.length - 1)
+    const checkpoint = appendWidgetHistoryCheckpoint(history, historyIndex, positionedWidgets)
+    const next = appendWidgetHistoryCheckpoint(checkpoint.history, checkpoint.index, nextWidgets)
+    lastObservedWidgets.current = nextWidgets
+    setHistory(next.history)
+    setHistoryIndex(next.index)
     onWidgetsChange(nextWidgets)
   }
 
@@ -188,8 +198,10 @@ export const FreeformCanvas = forwardRef<FreeformCanvasRef, FreeformCanvasProps>
   function handleUndo() {
     if (historyIndex > 0) {
       const prevIndex = historyIndex - 1
+      const snapshot = history[prevIndex]
+      lastObservedWidgets.current = snapshot
       setHistoryIndex(prevIndex)
-      onWidgetsChange(history[prevIndex])
+      onWidgetsChange(snapshot)
       toast.success('Undo perubahan layout')
     }
   }
@@ -197,8 +209,10 @@ export const FreeformCanvas = forwardRef<FreeformCanvasRef, FreeformCanvasProps>
   function handleRedo() {
     if (historyIndex < history.length - 1) {
       const nextIndex = historyIndex + 1
+      const snapshot = history[nextIndex]
+      lastObservedWidgets.current = snapshot
       setHistoryIndex(nextIndex)
-      onWidgetsChange(history[nextIndex])
+      onWidgetsChange(snapshot)
       toast.success('Redo perubahan layout')
     }
   }
