@@ -56,10 +56,12 @@ describe('PDF export', () => {
     const bytes = Buffer.from(pdf.output('arraybuffer'))
     const text = bytes.toString('latin1')
     const streams = decodedStreams(bytes)
-    const pageWidth = 841.89
-    const pageHeight = 595.28
-    const expectedImageHeight = pageWidth * (HEIGHT * 6 / WIDTH)
-    const expectedPages = Math.ceil(expectedImageHeight / pageHeight)
+    // jsPDF is configured with unit='mm'; the PDF content stream is emitted in points.
+    const pageWidthMm = 297
+    const pageHeightMm = 210
+    const expectedImageHeightMm = pageWidthMm * (HEIGHT * 6 / WIDTH)
+    const expectedPages = Math.ceil(expectedImageHeightMm / pageHeightMm)
+    const pointsPerMm = 72 / 25.4
 
     expect(pdf.getNumberOfPages()).toBe(expectedPages)
     // The same compressed PNG is reused on every page.
@@ -68,14 +70,14 @@ describe('PDF export', () => {
     const firstCtm = streams.match(/(-?[\d.]+) 0 0 (-?[\d.]+) (-?[\d.]+) (-?[\d.]+) cm/)
     expect(firstCtm).not.toBeNull()
     const [, scaleX, scaleY] = firstCtm!
-    expect(Number(scaleX)).toBeCloseTo(pageWidth, 0)
-    expect(Number(scaleY)).toBeCloseTo(expectedImageHeight * 2.83465, 0)
+    expect(Number(scaleX)).toBeCloseTo(pageWidthMm * pointsPerMm, 0)
+    expect(Number(scaleY)).toBeCloseTo(expectedImageHeightMm * pointsPerMm, 0)
   })
 
   it('uses the requested page orientation for portrait/mobile captures', async () => {
     const pdf = await createDashboardPdf(dataUrl, WIDTH, HEIGHT, 'mobile')
-    expect(pdf.internal.pageSize.getWidth()).toBeCloseTo(595.28, 0)
-    expect(pdf.internal.pageSize.getHeight()).toBeCloseTo(841.89, 0)
+    expect(pdf.internal.pageSize.getWidth()).toBeCloseTo(210, 0)
+    expect(pdf.internal.pageSize.getHeight()).toBeCloseTo(297, 0)
   })
 
   it('rejects an invalid capture size', async () => {
