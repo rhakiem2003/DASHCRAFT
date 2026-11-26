@@ -13,18 +13,26 @@ export interface SavedCustomLayout {
 
 const STORAGE_KEY = 'dashcraft_saved_custom_layouts'
 
+function readStoredCustomLayouts(): SavedCustomLayout[] {
+  const raw = localStorage.getItem(STORAGE_KEY)
+  if (!raw) return []
+  const parsed: unknown = JSON.parse(raw)
+  if (!Array.isArray(parsed)) throw new Error('Data preset tersimpan tidak valid. Tidak ada preset yang ditimpa.')
+  return parsed as SavedCustomLayout[]
+}
+
 export function getSavedCustomLayouts(): SavedCustomLayout[] {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return []
-    return JSON.parse(raw) as SavedCustomLayout[]
+    return readStoredCustomLayouts()
   } catch {
     return []
   }
 }
 
 export function saveCustomLayout(name: string, placements: Array<{ widgetId: string; span?: BentoSpan; freeformPos?: FreeformPos }>): SavedCustomLayout {
-  const layouts = getSavedCustomLayouts()
+  // Mutation paths use strict reads so an unreadable/corrupt store is never
+  // silently replaced with an empty list.
+  const layouts = readStoredCustomLayouts()
   const newLayout: SavedCustomLayout = {
     id: `custom-${Date.now()}`,
     name,
@@ -38,7 +46,7 @@ export function saveCustomLayout(name: string, placements: Array<{ widgetId: str
 }
 
 export function deleteCustomLayout(id: string): SavedCustomLayout[] {
-  const layouts = getSavedCustomLayouts().filter((l) => l.id !== id)
+  const layouts = readStoredCustomLayouts().filter((l) => l.id !== id)
   localStorage.setItem(STORAGE_KEY, JSON.stringify(layouts))
   return layouts
 }
