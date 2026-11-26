@@ -75,6 +75,7 @@ interface DriverPeriodStats {
   orders: Set<string>
   quantity: number
   quantityRows: number
+  dimensionLabeledRows: Map<string, number>
   segments: Map<string, Map<string, DriverSegmentStats>>
 }
 
@@ -125,6 +126,7 @@ function buildPeriodDriverInsights(
     orders: new Set<string>(),
     quantity: 0,
     quantityRows: 0,
+    dimensionLabeledRows: new Map(dimensions.map((column) => [column.id, 0])),
     segments: new Map(dimensions.map((column) => [column.id, new Map<string, DriverSegmentStats>()])),
   })
   const first = makePeriod()
@@ -163,6 +165,10 @@ function buildPeriodDriverInsights(
       if (!label || label.length > 80) continue
       const groups = period.segments.get(dimension.id)
       if (!groups) continue
+      period.dimensionLabeledRows.set(
+        dimension.id,
+        (period.dimensionLabeledRows.get(dimension.id) ?? 0) + 1,
+      )
       const stats = groups.get(label) ?? { sales: 0, rows: 0, orders: new Set<string>() }
       stats.sales += sales
       stats.rows += 1
@@ -239,34 +245,56 @@ function buildPeriodDriverInsights(
       .sort((a, b) => b.delta - a.delta)
     if (ranked.length < 2) continue
 
-    const leader = ranked[0]!
-    const detractor = ranked[ranked.length - 1]!
-    if (leader.delta <= 0 && detractor.delta >= 0) continue
-    const hasLeader = leader.delta > 0
-    const primary = hasLeader ? leader : detractor
-    const contribution = delta === 0 ? null : (primary.delta / delta) * 100
+    const positiveSegments = ranked.filter((item) => item.delta > 0)
+      .sort((a, b) => b.delta - a.delta)
+    const negativeSegments = ranked.filter((item) => item.delta < 0)
+      .sort((a, b) => a.delta - b.delta)
+
+    // Attribute the net movement to a segment moving in the same direction.
+    // A growing segment must not be described as the driver of an overall decline.
+    const primary = delta > 0
+      ? positiveSegments[0]
+      : delta < 0
+        ? negativeSegments[0]
+        : undefined
+    if (!primary) continue
+    const offset = delta > 0 ? negativeSegments[0] : positiveSegments[0]
+    const contribution = primary.delta / delta * 100
     const segmentChange = primary.first.sales === 0
       ? null
       : (primary.delta / Math.abs(primary.first.sales)) * 100
-    const primaryText = hasLeader
+    const primaryText = delta > 0
       ? primary.label + ' menjadi pendorong kenaikan terbesar dengan tambahan ' + formatNumber(primary.delta) +
-        (contribution === null ? '' : ' (' + formatNumber(contribution) + '% dari perubahan bersih)')
-      : primary.label + ' mengalami penurunan terbesar sebesar ' + formatNumber(Math.abs(primary.delta))
-    const offsetText = hasLeader && detractor.delta < 0
-      ? ' Penahan terbesar: ' + detractor.label + ' turun ' + formatNumber(Math.abs(detractor.delta)) + '.'
+        ' (' + formatNumber(contribution) + '% dari perubahan bersih)'
+      : primary.label + ' mengalami penurunan terbesar sebesar ' + formatNumber(Math.abs(primary.delta)) +
+        ' (' + formatNumber(contribution) + '% dari penurunan bersih)'
+    const offsetText = offset
+      ? delta > 0
+        ? ' Penahan kenaikan terbesar: ' + offset.label + ' turun ' + formatNumber(Math.abs(offset.delta)) + '.'
+        : ' Penahan penurunan terbesar: ' + offset.label + ' naik ' + formatNumber(offset.delta) + '.'
       : ''
+    const firstLabeledRows = first.dimensionLabeledRows.get(dimension.id) ?? 0
+    const secondLabeledRows = second.dimensionLabeledRows.get(dimension.id) ?? 0
+    const firstLabelCoverage = first.rows > 0 ? firstLabeledRows / first.rows : 0
+    const secondLabelCoverage = second.rows > 0 ? secondLabeledRows / second.rows : 0
+    const labelCoverageText = 'Label ' + dimension.displayName + ' tersedia pada ' +
+      formatNumber(firstLabeledRows) + '/' + formatNumber(first.rows) + ' baris metrik valid menjadi ' +
+      formatNumber(secondLabeledRows) + '/' + formatNumber(second.rows) + ' baris metrik valid (' +
+      formatNumber(firstLabelCoverage * 100) + '% → ' + formatNumber(secondLabelCoverage * 100) + '%). '
     insights.push(formatInsight(
       dimension.displayName + ': ' + primaryText + '.' + offsetText,
-      primary.label + ': ' + formatNumber(primary.first.sales) + ' (' + formatNumber(primary.first.orders.size) +
+      labelCoverageText + primary.label + ': ' + formatNumber(primary.first.sales) + ' (' + formatNumber(primary.first.orders.size) +
         ' ' + countLabel + ') pada ' + firstLabel + ' menjadi ' + formatNumber(primary.second.sales) + ' (' +
         formatNumber(primary.second.orders.size) + ' ' + countLabel + ') pada ' + secondLabel +
         (segmentChange === null ? '.' : '; perubahan segmen ' + (segmentChange >= 0 ? '+' : '−') +
           formatNumber(Math.abs(segmentChange)) + '%.'),
-      hasLeader
-        ? 'Pertumbuhan tidak merata pada semua ' + dimension.displayName.toLocaleLowerCase('id-ID') +
-          '. Segmen ini memberi kontribusi terbesar terhadap perubahan total.'
-        : 'Penurunan terkonsentrasi pada segmen ini meskipun total bisnis dapat bergerak berbeda.',
-      'Kontribusi dihitung dari perubahan sales segmen dibagi perubahan bersih seluruh dataset; nilainya dapat melebihi 100% saat segmen lain saling mengimbangi. Periode ini menunjukkan asosiasi, bukan penyebab.',
+      delta > 0
+        ? 'Kenaikan bersih terutama terkonsentrasi pada segmen yang memiliki pertumbuhan sales terbesar di antara kategori berlabel.'
+        : 'Penurunan bersih terutama terkonsentrasi pada segmen yang memiliki penurunan sales terbesar di antara kategori berlabel.',
+      'Kontribusi dihitung dari perubahan sales segmen dibagi perubahan bersih seluruh dataset; nilainya dapat melebihi 100% saat segmen lain saling mengimbangi atau ada baris tanpa label dimensi. ' +
+        (Math.min(firstLabelCoverage, secondLabelCoverage) < 0.9
+          ? 'Coverage label dimensi di bawah 90% pada setidaknya satu jendela, sehingga segmen berlabel tidak mewakili seluruh nilai sales.'
+          : 'Coverage label dimensi tinggi pada kedua jendela, tetapi asosiasi segmen tetap bukan bukti sebab-akibat.'),
       'Periksa produk, harga, volume, diskon, dan distribusi transaksi di segmen tersebut. Bandingkan dengan margin dan ketersediaan stok sebelum mengambil keputusan.',
     ))
     if (insights.length >= 4) break
@@ -528,40 +556,69 @@ export function buildAutoInsights(dataset: Dataset): string[] {
   // Aggregate the underlying dataset by calendar month, independently of
   // which charts happen to be visible on the dashboard.
   if (dateColumn && primaryMetric) {
-    const monthlyTotals = new Map<string, { total: number; count: number }>()
+    const monthlyTotals = new Map<string, { total: number; count: number; datedRows: number }>()
+    let firstObservedDate: Date | null = null
+    let lastObservedDate: Date | null = null
     for (const row of rows) {
       const date = toDate(row[dateColumn.id])
-      const value = toNumber(row[primaryMetric.column.id])
-      if (!date || value === null) continue
+      if (!date) continue
+      if (!firstObservedDate || date < firstObservedDate) firstObservedDate = date
+      if (!lastObservedDate || date > lastObservedDate) lastObservedDate = date
       const key = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0')
-      const bucket = monthlyTotals.get(key) ?? { total: 0, count: 0 }
-      bucket.total += value
-      bucket.count += 1
+      const bucket = monthlyTotals.get(key) ?? { total: 0, count: 0, datedRows: 0 }
+      bucket.datedRows += 1
+      const value = toNumber(row[primaryMetric.column.id])
+      if (value !== null) {
+        bucket.total += value
+        bucket.count += 1
+      }
       monthlyTotals.set(key, bucket)
     }
-    const months = [...monthlyTotals].sort((a, b) => a[0].localeCompare(b[0]))
-    if (months.length >= 4) {
-      const first = months[0]!
-      const last = months[months.length - 1]!
+
+    const months: Array<[string, { total: number; count: number; datedRows: number }]> = []
+    if (firstObservedDate && lastObservedDate) {
+      const cursor = new Date(firstObservedDate.getFullYear(), firstObservedDate.getMonth(), 1)
+      const lastMonth = new Date(lastObservedDate.getFullYear(), lastObservedDate.getMonth(), 1)
+      while (cursor <= lastMonth && months.length < 1200) {
+        const key = cursor.getFullYear() + '-' + String(cursor.getMonth() + 1).padStart(2, '0')
+        months.push([key, monthlyTotals.get(key) ?? { total: 0, count: 0, datedRows: 0 }])
+        cursor.setMonth(cursor.getMonth() + 1)
+      }
+    }
+
+    const measuredMonths = months.filter(([, bucket]) => bucket.count > 0)
+    if (months.length >= 4 && measuredMonths.length >= 2) {
+      const first = measuredMonths[0]!
+      const last = measuredMonths[measuredMonths.length - 1]!
       const periodValue = (bucket: { total: number; count: number }) =>
         primaryMetric.mode === 'average' ? bucket.total / bucket.count : bucket.total
       const firstValue = periodValue(first[1])
       const lastValue = periodValue(last[1])
       const change = firstValue === 0 ? null : ((lastValue - firstValue) / Math.abs(firstValue)) * 100
-      const best = [...months].sort((a, b) => periodValue(b[1]) - periodValue(a[1]))[0]!
-      const worst = [...months].sort((a, b) => periodValue(a[1]) - periodValue(b[1]))[0]!
+      const best = [...measuredMonths].sort((a, b) => periodValue(b[1]) - periodValue(a[1]))[0]!
+      const worst = [...measuredMonths].sort((a, b) => periodValue(a[1]) - periodValue(b[1]))[0]!
       const periodLabel = primaryMetric.mode === 'average' ? 'Rata-rata ' : 'Total '
+      const metricPeriodLabel = primaryMetric.mode === 'average' ? 'rata-rata bulanan' : 'total bulanan'
+      const missingMetricMonths = months.filter(([, bucket]) => bucket.count === 0).length
+      const validMetricRows = months.reduce((sum, [, bucket]) => sum + bucket.count, 0)
+      const datedRows = months.reduce((sum, [, bucket]) => sum + bucket.datedRows, 0)
+      const metricCoverage = datedRows > 0 ? (validMetricRows / datedRows) * 100 : 0
       insights.push(formatInsight(
         change === null
           ? 'Perubahan ' + periodLabel.toLowerCase() + primaryMetric.column.displayName + ' dari ' + first[0] + ' ke ' + last[0] +
             ' tidak dapat dinyatakan sebagai persentase karena nilai periode awal nol.'
           : periodLabel + primaryMetric.column.displayName + ' berubah ' + (change >= 0 ? 'naik ' : 'turun ') +
             formatNumber(Math.abs(change)) + '% dari ' + first[0] + ' ke ' + last[0] + '.',
-        formatNumber(months.length) + ' bulan teramati. Bulan tertinggi: ' + best[0] +
+        formatNumber(months.length) + ' bulan kalender dalam rentang; ' + formatNumber(measuredMonths.length) +
+          ' bulan memiliki nilai metrik valid dan ' + formatNumber(missingMetricMonths) +
+          ' bulan tidak memiliki nilai metrik valid. ' + 'Coverage nilai metrik pada baris bertanggal: ' +
+          formatNumber(validMetricRows) + '/' + formatNumber(datedRows) + ' (' + pct(validMetricRows, datedRows) + '). ' +
+          'Bulan ' + metricPeriodLabel + ' tertinggi: ' + best[0] +
           ' (' + formatNumber(periodValue(best[1])) + '); terendah: ' + worst[0] +
           ' (' + formatNumber(periodValue(worst[1])) + ').',
         'Perubahan antarperiode menunjukkan arah pergerakan metrik dan periode yang perlu ditelusuri.',
-        'Perbandingan memakai total bulanan dari baris tersedia; bulan parsial, musim, perubahan jumlah transaksi, dan data hilang dapat memengaruhi hasil.',
+        'Perbandingan memakai ' + metricPeriodLabel + ' dari nilai valid pada bulan pertama dan terakhir yang memiliki metrik. ' +
+          formatNumber(missingMetricMonths) + ' bulan tanpa nilai valid tidak ikut dalam perbandingan; bulan awal/akhir dapat parsial, dan perubahan jumlah transaksi atau musim dapat memengaruhi hasil.',
         'Bandingkan jumlah transaksi dan coverage per bulan, lalu telusuri kategori penyumbang perubahan sebelum menyimpulkan penyebab.',
       ))
     }
