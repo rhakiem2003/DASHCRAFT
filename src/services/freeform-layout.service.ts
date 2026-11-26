@@ -4,6 +4,15 @@ import { BENTO_COLUMNS, applyBentoPreset, composeBentoLayout } from './bento.ser
 export const FREEFORM_CANVAS_WIDTH = 1200
 export const FREEFORM_GRID_SIZE = 20
 const CANVAS_GUTTER = 20
+
+/**
+ * Compare complete serializable widget configuration, not only IDs. Widgets
+ * edited in the separate editor must become an undo checkpoint before the
+ * next drag/resize/reset action is recorded.
+ */
+export function areWidgetSnapshotsEqual(left: DashboardWidget[], right: DashboardWidget[]): boolean {
+  return JSON.stringify(left) === JSON.stringify(right)
+}
 const WIDGET_GAP = 20
 
 /**
