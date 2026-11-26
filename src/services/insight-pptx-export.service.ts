@@ -12,6 +12,7 @@ import { buildInsightSlides } from './insight-deck.service'
 import { buildInsightEvidence, type InsightEvidence } from './insight-evidence.service'
 import { getContrastRatio } from './color-harmony.service'
 import { getInteractionFilters } from './filter.service'
+import { EMPTY_FILTER_STATE } from '@/domain/filter.types'
 
 const W = 13.333
 const H = 7.5
@@ -46,16 +47,17 @@ function cleanText(value: string, max = 180): string {
 
 function buildSpeakerNotes(deck: InsightDeckData, detail: string): string {
   const fields = deck.dataset.columns.map((column) => column.displayName).join(', ')
+  const filterState = deck.filterState ?? EMPTY_FILTER_STATE
   const filters = getInteractionFilters(
     deck.dashboard.filters,
     deck.dataset.columns,
-    deck.filterState,
+    filterState,
   ).flatMap((filter) => {
     if (filter.kind === 'category') {
-      const selected = deck.filterState.categoryValues[filter.fieldId] ?? []
+      const selected = filterState.categoryValues[filter.fieldId] ?? []
       return selected.length ? [filter.label + ': ' + selected.join(', ')] : []
     }
-    const range = deck.filterState.dateRanges[filter.fieldId] ?? {}
+    const range = filterState.dateRanges[filter.fieldId] ?? {}
     if (!range.start && !range.end) return []
     return [filter.label + ': ' + (range.start || 'tanpa batas awal') + ' – ' + (range.end || 'tanpa batas akhir')]
   })
