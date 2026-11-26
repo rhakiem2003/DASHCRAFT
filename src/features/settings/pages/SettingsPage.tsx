@@ -164,7 +164,7 @@ export function SettingsPage() {
 
         <div className="flex items-start gap-2 rounded-lg border bg-secondary/40 px-4 py-3 text-xs text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" />
-          Batasan MVP: satu file dan satu worksheet per dashboard, maksimal 20 MB, preview 50
+          Batasan MVP: satu file dan satu worksheet per dashboard, maksimal 50 MB, preview 50
           baris per halaman, dan maksimal 10 kategori per grafik secara default.
         </div>
       </div>
