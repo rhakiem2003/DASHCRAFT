@@ -1,6 +1,9 @@
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AppLayout } from '@/components/layout/AppLayout'
+import { ErrorBoundary } from '@/components/common/ErrorBoundary'
+import { ErrorState } from '@/components/common/ErrorState'
+import { Button } from '@/components/ui/button'
 import { LoadingState } from '@/components/common/LoadingState'
 import { HomePage } from '@/features/home/pages/HomePage'
 import { NotFoundPage } from './NotFoundPage'
@@ -43,9 +46,21 @@ export function AppRouter() {
         <Route
           path="bento-builder"
           element={
-            <Suspense fallback={<LoadingState label="Memuat halaman…" />}>
-              <BentoBuilderPage />
-            </Suspense>
+            <ErrorBoundary
+              fallback={(reset) => (
+                <div className="p-6">
+                  <ErrorState
+                    title="Halaman gagal ditampilkan"
+                    description="Terjadi kesalahan saat menampilkan halaman ini. Coba lagi, atau muat ulang halaman."
+                    action={<Button type="button" variant="outline" onClick={reset}>Coba lagi</Button>}
+                  />
+                </div>
+              )}
+            >
+              <Suspense fallback={<LoadingState label="Memuat halaman…" />}>
+                <BentoBuilderPage />
+              </Suspense>
+            </ErrorBoundary>
           }
         />
         <Route element={<AppLayout />}>

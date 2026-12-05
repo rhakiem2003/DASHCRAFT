@@ -4,6 +4,9 @@ import type { ChartLayoutSize, ChartWidgetConfig } from '@/domain/dashboard.type
 import type { ActiveFilterState, ChartFilterSelection } from '@/domain/filter.types'
 import { Pencil } from 'lucide-react'
 import { Card } from '@/components/ui/card'
+import { ErrorBoundary } from '@/components/common/ErrorBoundary'
+import { ErrorState } from '@/components/common/ErrorState'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { makeWidgetCardStyle } from '@/services/dashboard-theme.service'
 import { ChartRenderer } from '@/features/dashboard/charts/ChartRenderer'
@@ -95,7 +98,20 @@ export function ChartCard({
       </div>
 
       <div className="chart-body flex min-h-0 flex-1 flex-col">
-        <ChartRenderer config={widget} columns={columns} rows={rows} filterState={filterState} onFilterSelect={onFilterSelect} />
+        <ErrorBoundary
+          resetKey={widget}
+          fallback={(reset) => (
+            <div className="p-4">
+              <ErrorState
+                title="Chart gagal ditampilkan"
+                description="Pengaturan chart ini mungkin tidak cocok dengan data. Ubah lewat tombol edit, atau coba lagi."
+                action={<Button type="button" variant="outline" size="sm" onClick={reset}>Coba lagi</Button>}
+              />
+            </div>
+          )}
+        >
+          <ChartRenderer config={widget} columns={columns} rows={rows} filterState={filterState} onFilterSelect={onFilterSelect} />
+        </ErrorBoundary>
       </div>
 
       {widget.description ? (
