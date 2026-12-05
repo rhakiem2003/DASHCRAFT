@@ -9,7 +9,7 @@ import {
   OfficeCryptoError,
 } from './office-crypto.service'
 
-const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024
+export const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024
 export const MAX_FILE_SIZE_LABEL = '50 MB'
 export const ACCEPTED_EXTENSIONS = ['.xlsx', '.xls', '.csv', '.json', '.pdf', '.jpg', '.jpeg', '.png'] as const
 

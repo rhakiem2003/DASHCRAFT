@@ -5,7 +5,7 @@ import { useDashboardStore } from '@/state/dashboard-store'
 import { datasetRepository } from '@/db/repositories/dataset.repository'
 import { storageErrorMessage, toStorageError } from '@/db/storage-errors'
 import type { LinkedFileHandle, SourceFileType } from '@/domain/dataset.types'
-import { ImportError, buildTableDataset, validateFile } from '@/services/file-import.service'
+import { ImportError, MAX_FILE_SIZE_BYTES, MAX_FILE_SIZE_LABEL, buildTableDataset, validateFile } from '@/services/file-import.service'
 import { extractTableCandidates, type TableCandidate } from '@/services/table-extraction.service'
 import { parseCroissantMetadata, selectBestDistribution } from '@/services/croissant.service'
 
@@ -31,7 +31,7 @@ export function checkLargeFile(file: File) {
 
   if (sizeMB > 30 && (isMobile || isLowMemory)) {
     toast.warning('File besar terdeteksi', {
-      description: `Perangkat Anda mungkin melambat saat memproses ${sizeMB.toFixed(1)} MB. Lanjutkan?`,
+      description: `Perangkat Anda mungkin melambat saat memproses ${sizeMB.toFixed(1)} MB. Mohon tunggu hingga selesai.`,
     })
   }
 }
@@ -83,10 +83,23 @@ export function useDatasetImport() {
         const distribution = selectBestDistribution(croissant.distributions)
         if (!distribution?.contentUrl) throw caught
         if (!/^https?:\/\//i.test(distribution.contentUrl)) {
-          throw new ImportError('corrupted-file', `The Croissant data URL "${distribution.contentUrl}" requires internet access.`)
+          throw new ImportError('corrupted-file', `URL data Croissant "${distribution.contentUrl}" membutuhkan koneksi internet.`)
+        }
+        let host: string
+        try {
+          host = new URL(distribution.contentUrl).host
+        } catch {
+          throw new ImportError('corrupted-file', 'URL data Croissant tidak valid.')
+        }
+        if (!window.confirm(`File ini meminta Dashcraft mengunduh data dari ${host}. Lanjutkan?`)) {
+          throw new ImportError('corrupted-file', 'Pengunduhan data Croissant dibatalkan.')
         }
         const response = await fetch(distribution.contentUrl)
-        if (!response.ok) throw new Error('Could not download the data file referenced by this Croissant JSON.')
+        if (!response.ok) throw new Error('Data yang dirujuk file Croissant ini tidak dapat diunduh.')
+        const declaredSize = Number(response.headers.get('content-length'))
+        if (Number.isFinite(declaredSize) && declaredSize > MAX_FILE_SIZE_BYTES) {
+          throw new ImportError('file-too-large', `File terlalu besar. Batas ukuran saat ini ${MAX_FILE_SIZE_LABEL}.`)
+        }
         const blob = await response.blob()
         const dataFile = new File([blob], distribution.id || 'dataset.csv', { type: distribution.encodingFormat || 'text/csv' })
         const dataType = validateFile(dataFile)
