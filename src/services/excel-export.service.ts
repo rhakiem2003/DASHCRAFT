@@ -605,7 +605,7 @@ export function buildDashboardExcelBlob(
  * The generated VBA is supplied separately as a .bas module for the user to import.
  */
 export function buildDashboardXlsmStarterBlob(dashboard: Dashboard, dataset: Dataset): Blob {
-  if (dataset.columns.length === 0) throw new Error('Dataset has no columns for the Excel starter workbook.')
+  if (dataset.columns.length === 0) throw new Error('Dataset tidak memiliki kolom untuk workbook starter Excel.')
   const workbook = XLSX.utils.book_new()
   workbook.Props = {
     Title: dashboard.name,

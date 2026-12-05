@@ -49,8 +49,8 @@ export function useDashboardExport({
         setExcelVbaResult(generateDashboardVbaExport(dashboard, dataset))
         setExcelVbaOpen(true)
       } catch (cause) {
-        toast.error('Excel VBA export failed', {
-          description: cause instanceof Error ? cause.message : 'Check that the dashboard has visible visuals and data.',
+        toast.error('Ekspor Excel VBA gagal', {
+          description: cause instanceof Error ? cause.message : 'Pastikan dashboard punya visual yang terlihat dan data.',
         })
       }
       return
