@@ -1,6 +1,7 @@
-import { lazy } from 'react'
+import { lazy, Suspense } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AppLayout } from '@/components/layout/AppLayout'
+import { LoadingState } from '@/components/common/LoadingState'
 import { HomePage } from '@/features/home/pages/HomePage'
 import { NotFoundPage } from './NotFoundPage'
 
@@ -39,7 +40,14 @@ export function AppRouter() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="bento-builder" element={<BentoBuilderPage />} />
+        <Route
+          path="bento-builder"
+          element={
+            <Suspense fallback={<LoadingState label="Memuat halaman…" />}>
+              <BentoBuilderPage />
+            </Suspense>
+          }
+        />
         <Route element={<AppLayout />}>
           <Route index element={<HomePage />} />
           <Route path="data-preview/:datasetId" element={<DataPreviewPage />} />
