@@ -187,6 +187,19 @@ describe('dashboard helpers', () => {
     expect(widgets).toHaveLength(1)
   })
 
+  it('memberi salinan Freeform posisi bergeser tanpa mengubah sumber', () => {
+    const source = {
+      ...chart('c1', 0, 'Grafik 1'),
+      freeformPos: { x: 20, y: 40, w: 570, h: 380 },
+    }
+    const other = kpi('k1', 1, 'KPI 1')
+    const result = duplicateDashboardWidget([source, other], source.id)
+
+    expect(result?.duplicated.freeformPos).toEqual({ x: 40, y: 60, w: 570, h: 380 })
+    expect(result?.widgets.at(-1)?.id).toBe(result?.duplicated.id)
+    expect(source.freeformPos).toEqual({ x: 20, y: 40, w: 570, h: 380 })
+  })
+
   it('mengembalikan null saat widget duplikat tidak ditemukan', () => {
     expect(duplicateDashboardWidget([], 'missing')).toBeNull()
   })

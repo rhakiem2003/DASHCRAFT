@@ -9,6 +9,9 @@ import type {
 import { deriveFilterConfigs } from '@/services/filter.service'
 import { buildRecommendation } from '@/services/recommendation.service'
 import { defaultColorMode } from '@/services/widget-validation'
+import { FREEFORM_CANVAS_WIDTH } from '@/services/freeform-layout.service'
+
+const FREEFORM_DUPLICATE_OFFSET = 20
 
 export function reindexWidgets(widgets: DashboardWidget[]): DashboardWidget[] {
   return widgets.map((widget, index) => ({ ...widget, order: index }))
@@ -133,10 +136,21 @@ export function duplicateDashboardWidget(
   const source = widgets.find((widget) => widget.id === widgetId)
   if (!source) return null
 
+  const sourcePosition = source.freeformPos
+  const maxX = sourcePosition ? FREEFORM_CANVAS_WIDTH - sourcePosition.w : 0
   const duplicated: DashboardWidget = {
     ...source,
     id: crypto.randomUUID(),
     title: `${source.title} (Salinan)`,
+    ...(sourcePosition ? {
+      freeformPos: {
+        ...sourcePosition,
+        x: sourcePosition.x + FREEFORM_DUPLICATE_OFFSET <= maxX
+          ? sourcePosition.x + FREEFORM_DUPLICATE_OFFSET
+          : Math.max(0, sourcePosition.x - FREEFORM_DUPLICATE_OFFSET),
+        y: sourcePosition.y + FREEFORM_DUPLICATE_OFFSET,
+      },
+    } : {}),
   }
 
   return { widgets: reindexWidgets([...widgets, duplicated]), duplicated }
