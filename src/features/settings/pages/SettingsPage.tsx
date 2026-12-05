@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Database, Info, KeyRound, Palette, ShieldCheck } from 'lucide-react'
 import { toast } from 'sonner'
@@ -10,6 +10,8 @@ import { Input } from '@/components/ui/input'
 import {
   clearAllStoredData,
   getStorageCounts,
+  isStoragePersisted,
+  requestPersistentStorage,
 } from '@/db/persistence.service'
 import { storageErrorMessage, toStorageError } from '@/db/storage-errors'
 import { useStorageStatus } from '@/db/useStorageStatus'
@@ -28,6 +30,24 @@ export function SettingsPage() {
     [status],
   )
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [persisted, setPersisted] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    let active = true
+    void isStoragePersisted().then((value) => {
+      if (active) setPersisted(value)
+    })
+    return () => {
+      active = false
+    }
+  }, [])
+
+  async function handleRequestPersist() {
+    const granted = await requestPersistentStorage()
+    setPersisted(granted)
+    if (granted) toast.success('Penyimpanan dilindungi')
+    else toast.warning('Browser belum memberikan perlindungan penyimpanan')
+  }
   const [apiKey, setApiKey] = useState(() => typeof window === 'undefined' ? '' : window.sessionStorage.getItem(GEMINI_KEY_STORAGE) ?? '')
   const [keySaved, setKeySaved] = useState(() => typeof window !== 'undefined' && Boolean(window.sessionStorage.getItem(GEMINI_KEY_STORAGE)))
 
@@ -108,6 +128,18 @@ export function SettingsPage() {
                 setelah halaman dimuat ulang dan tidak dikirim ke server.
               </p>
               <p className="mt-2 text-sm font-medium">{countLabel}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                {persisted === null
+                  ? 'Memeriksa perlindungan penyimpanan…'
+                  : persisted
+                    ? 'Penyimpanan dilindungi: browser tidak akan menghapus data ini secara otomatis.'
+                    : 'Penyimpanan belum dilindungi: browser dapat menghapus data ini saat ruang penyimpanan menipis.'}
+                {persisted === false ? (
+                  <button type="button" className="ml-2 underline" onClick={() => void handleRequestPersist()}>
+                    Lindungi sekarang
+                  </button>
+                ) : null}
+              </p>
               <Button
                 variant="outline"
                 size="sm"

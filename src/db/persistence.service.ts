@@ -49,6 +49,7 @@ export async function saveWorkspace(input: SaveWorkspaceInput): Promise<Dashboar
       await db.datasets.put(input.dataset)
       await db.dashboards.put(stored)
     })
+    void requestPersistentStorage()
     return dashboard
   } catch (cause) {
     throw toStorageError(cause)
@@ -175,5 +176,25 @@ export async function getStorageCounts(): Promise<StorageCounts> {
     return { dashboards, datasets }
   } catch (cause) {
     throw toStorageError(cause)
+  }
+}
+
+/** Meminta browser menjaga data agar tidak dihapus otomatis saat penyimpanan menipis. */
+export async function requestPersistentStorage(): Promise<boolean> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.storage?.persist) return false
+    if (await navigator.storage.persisted()) return true
+    return await navigator.storage.persist()
+  } catch {
+    return false
+  }
+}
+
+export async function isStoragePersisted(): Promise<boolean> {
+  try {
+    if (typeof navigator === 'undefined' || !navigator.storage?.persisted) return false
+    return await navigator.storage.persisted()
+  } catch {
+    return false
   }
 }
