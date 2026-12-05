@@ -39,6 +39,12 @@ function toStoredDashboard(
   }
 }
 
+/** Cek tanpa memuat baris dataset: apakah dataset yang sama (id dan updatedAt) sudah tersimpan. */
+async function isDatasetAlreadyStored(dataset: Dataset): Promise<boolean> {
+  const ids = await db.datasets.where('updatedAt').equals(dataset.updatedAt).primaryKeys()
+  return ids.includes(dataset.id)
+}
+
 export async function saveWorkspace(input: SaveWorkspaceInput): Promise<Dashboard> {
   const updatedAt = new Date().toISOString()
   const dashboard: Dashboard = { ...input.dashboard, updatedAt }
@@ -46,7 +52,9 @@ export async function saveWorkspace(input: SaveWorkspaceInput): Promise<Dashboar
 
   try {
     await db.transaction('rw', db.datasets, db.dashboards, async () => {
-      await db.datasets.put(input.dataset)
+      if (!(await isDatasetAlreadyStored(input.dataset))) {
+        await db.datasets.put(input.dataset)
+      }
       await db.dashboards.put(stored)
     })
     void requestPersistentStorage()
