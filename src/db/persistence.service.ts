@@ -206,3 +206,34 @@ export async function isStoragePersisted(): Promise<boolean> {
     return false
   }
 }
+
+async function findOrphanDatasetIds(): Promise<string[]> {
+  const [datasetIds, usedIds] = await Promise.all([
+    db.datasets.toCollection().primaryKeys(),
+    db.dashboards.orderBy('datasetId').keys(),
+  ])
+  const used = new Set(usedIds.map(String))
+  return datasetIds.filter((id) => !used.has(String(id)))
+}
+
+/** Jumlah dataset yang tidak dipakai dashboard mana pun. */
+export async function getOrphanDatasetCount(): Promise<number> {
+  try {
+    return (await findOrphanDatasetIds()).length
+  } catch (cause) {
+    throw toStorageError(cause)
+  }
+}
+
+/** Menghapus dataset yang tidak dipakai dashboard mana pun; mengembalikan jumlah yang dihapus. */
+export async function pruneOrphanDatasets(): Promise<number> {
+  try {
+    return await db.transaction('rw', db.datasets, db.dashboards, async () => {
+      const ids = await findOrphanDatasetIds()
+      await db.datasets.bulkDelete(ids)
+      return ids.length
+    })
+  } catch (cause) {
+    throw toStorageError(cause)
+  }
+}

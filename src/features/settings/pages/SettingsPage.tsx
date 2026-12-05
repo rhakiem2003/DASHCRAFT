@@ -10,6 +10,8 @@ import { Input } from '@/components/ui/input'
 import {
   clearAllStoredData,
   getStorageCounts,
+  getOrphanDatasetCount,
+  pruneOrphanDatasets,
   isStoragePersisted,
   requestPersistentStorage,
 } from '@/db/persistence.service'
@@ -29,7 +31,15 @@ export function SettingsPage() {
         : undefined,
     [status],
   )
+  const orphanCount = useLiveQuery(
+    () =>
+      status === 'available'
+        ? getOrphanDatasetCount().catch(() => null)
+        : undefined,
+    [status],
+  )
   const [confirmOpen, setConfirmOpen] = useState(false)
+  const [pruneOpen, setPruneOpen] = useState(false)
   const [persisted, setPersisted] = useState<boolean | null>(null)
 
   useEffect(() => {
@@ -73,6 +83,17 @@ export function SettingsPage() {
       toast.success('Seluruh data lokal dihapus')
     } catch (cause) {
       toast.error('Data gagal dihapus', {
+        description: storageErrorMessage(toStorageError(cause)),
+      })
+    }
+  }
+
+  async function handlePruneOrphans() {
+    try {
+      const removed = await pruneOrphanDatasets()
+      toast.success(removed > 0 ? `${removed} dataset tak terpakai dihapus` : 'Tidak ada dataset tak terpakai')
+    } catch (cause) {
+      toast.error('Dataset gagal dibersihkan', {
         description: storageErrorMessage(toStorageError(cause)),
       })
     }
@@ -149,6 +170,18 @@ export function SettingsPage() {
               >
                 Hapus seluruh data lokal
               </Button>
+              {orphanCount ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="mt-3 ml-2"
+                  disabled={status !== 'available'}
+                  onClick={() => setPruneOpen(true)}
+                >
+                  Bersihkan {orphanCount} dataset tak terpakai
+                </Button>
+              ) : null}
+
             </div>
           </div>
           <StorageUnavailableNotice className="mt-4" />
@@ -211,6 +244,15 @@ export function SettingsPage() {
         confirmLabel="Hapus semua"
         onConfirm={() => void handleClearAll()}
       />
+      <ConfirmDialog
+        open={pruneOpen}
+        onOpenChange={setPruneOpen}
+        title="Bersihkan dataset tak terpakai?"
+        description="Dataset yang belum dijadikan dashboard akan dihapus dari penyimpanan browser. Dashboard tersimpan tidak terpengaruh. Tindakan ini tidak dapat dibatalkan."
+        confirmLabel="Bersihkan"
+        onConfirm={() => void handlePruneOrphans()}
+      />
+
     </PageContainer>
   )
 }
