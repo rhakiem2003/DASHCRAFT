@@ -116,7 +116,7 @@ export async function captureNodeAsPng(node: HTMLElement): Promise<string> {
     })
     // A stalled rasterizer must surface as an error, not an endless spinner.
     const guard = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('Capture timed out')), 25000),
+      setTimeout(() => reject(new Error('Penangkapan dashboard melebihi batas waktu.')), 25000),
     )
     return await Promise.race([capture, guard])
   } finally {

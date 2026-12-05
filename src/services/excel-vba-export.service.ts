@@ -149,8 +149,8 @@ export function buildExcelVbaModule(dashboard: Dashboard, dataset: Dataset): str
   const visibleWidgets = dashboard.widgets.filter((widget): widget is KpiWidgetConfig | ChartWidgetConfig => widget.visible && (widget.kind === 'kpi' || widget.kind === 'chart')).sort((a, b) => a.order - b.order)
   const kpis = visibleWidgets.filter((widget): widget is KpiWidgetConfig => widget.kind === 'kpi')
   const charts = visibleWidgets.filter((widget): widget is ChartWidgetConfig => widget.kind === 'chart')
-  if (dataset.columns.length === 0) throw new Error('Dataset has no columns to use in the Excel VBA export.')
-  if (visibleWidgets.length === 0) throw new Error('Add at least one visible dashboard visual before exporting VBA.')
+  if (dataset.columns.length === 0) throw new Error('Dataset tidak memiliki kolom untuk ekspor Excel VBA.')
+  if (visibleWidgets.length === 0) throw new Error('Tambahkan minimal satu visual dashboard yang terlihat sebelum mengekspor VBA.')
 
   const placements = dashboard.layout?.mode === 'freeform' ? new Map() : composeBentoLayout(visibleWidgets, dashboard.layout?.preset ?? 'default')
   const calls = visibleWidgets.map((widget) => widget.kind === 'kpi'

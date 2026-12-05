@@ -57,8 +57,8 @@ function tableCandidate(
   const columns = header.map((value, index) => text(value) || `Column ${index + 1}`)
   if (new Set(columns.map((column) => column.toLowerCase())).size < 2) return null
   const warnings: string[] = []
-  if (headerIndex > 0) warnings.push(`${headerIndex} leading title/blank row(s) were excluded.`)
-  if (extractionConfidence !== undefined) warnings.push('OCR was used; please verify recognized labels and numbers before continuing.')
+  if (headerIndex > 0) warnings.push(`${headerIndex} baris judul/kosong di awal dikecualikan.`)
+  if (extractionConfidence !== undefined) warnings.push('OCR digunakan; periksa kembali label dan angka hasil pengenalan sebelum melanjutkan.')
 
   let dataRows = rows.slice(headerIndex + 1).filter((row) => row.some((cell) => !isEmpty(cell)))
   while (dataRows.length) {
@@ -66,7 +66,7 @@ function tableCandidate(
     const label = last.map(text).join(' ').toLowerCase()
     if (/\b(grand\s+total|sub\s*total|total)\b/.test(label)) {
       dataRows = dataRows.slice(0, -1)
-      warnings.push('A trailing total row was excluded from the detected data.')
+      warnings.push('Baris total di akhir dikecualikan dari data yang terdeteksi.')
     } else break
   }
   if (!dataRows.length) return null
@@ -299,7 +299,7 @@ async function extractImage(file: File): Promise<TableCandidate[]> {
   canvas.width = bitmap.width
   canvas.height = bitmap.height
   const context = canvas.getContext('2d')
-  if (!context) throw new Error('Image could not be prepared for table detection.')
+  if (!context) throw new Error('Gambar tidak dapat disiapkan untuk deteksi tabel.')
   context.drawImage(bitmap, 0, 0)
   bitmap.close()
   const ocr = await ocrCanvas(canvas)
@@ -314,10 +314,10 @@ export async function extractTableCandidates(file: File, type: SourceFileType, p
   else if (type === 'image') candidates = await extractImage(file)
   else {
     let json: unknown
-    try { json = JSON.parse(await file.text()) } catch { throw new ImportError('corrupted-file', 'JSON file is not valid JSON.') }
+    try { json = JSON.parse(await file.text()) } catch { throw new ImportError('corrupted-file', 'File JSON tidak valid.') }
     if (typeof json === 'object' && json !== null && !Array.isArray(json) &&
       ('distribution' in json || 'recordSet' in json) && '@context' in json) {
-      throw new ImportError('no-rows', 'This JSON is dataset metadata rather than a data table.')
+      throw new ImportError('no-rows', 'JSON ini berisi metadata dataset, bukan tabel data.')
     }
     candidates = []
     jsonMatrices(json, '', candidates)
@@ -340,7 +340,7 @@ export async function extractTableCandidates(file: File, type: SourceFileType, p
     }
   }
   if (!candidates.length) {
-    throw new ImportError('no-rows', 'No table was detected. Try a clearer image/PDF or a file with column headers and data rows.')
+    throw new ImportError('no-rows', 'Tidak ada tabel yang terdeteksi. Coba gambar/PDF yang lebih jelas atau file dengan header kolom dan baris data.')
   }
   return candidates
 }

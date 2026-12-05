@@ -254,7 +254,7 @@ export async function buildDataset(input: BuildDatasetInput): Promise<Dataset> {
 export async function buildTableDataset(input: BuildTableDatasetInput): Promise<Dataset> {
   const normalized = normalizeSheet([input.columns, ...input.rows])
   if (normalized.rows.length === 0) {
-    throw new ImportError('no-rows', 'The selected table does not contain any data rows.')
+    throw new ImportError('no-rows', 'Tabel yang dipilih tidak memiliki baris data.')
   }
   const columns = profileColumns(normalized.headers, normalized.rows)
   const now = new Date().toISOString()
