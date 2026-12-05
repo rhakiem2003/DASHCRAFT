@@ -5,6 +5,7 @@ import { buildAiSafeDatasetSummary } from './insight.service'
 import DASHCRAFT_CONTEXT from './dashcraft-agent-context.json'
 import {
   explainGeminiHttpError,
+  geminiEndpoint,
   GEMINI_MODELS,
   isRetryableGeminiStatus,
   waitForRetry,
@@ -204,7 +205,7 @@ export async function requestAiDashboardAdvice(
     for (let attempt = 0; attempt <= MAX_TRANSIENT_RETRIES; attempt += 1) {
       try {
         response = await fetch(
-          'https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODELS.dashboardAdvice + ':generateContent',
+          geminiEndpoint(GEMINI_MODELS.dashboardAdvice, 'generateContent'),
           {
             method: 'POST',
             headers: {

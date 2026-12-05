@@ -3,6 +3,16 @@ export const GEMINI_MODELS = {
   dashboardAdvice: 'gemini-3.5-flash-lite',
 } as const
 
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models'
+
+export function geminiEndpoint(
+  model: (typeof GEMINI_MODELS)[keyof typeof GEMINI_MODELS],
+  method: 'generateContent' | 'streamGenerateContent',
+): string {
+  const query = method === 'streamGenerateContent' ? '?alt=sse' : ''
+  return `${GEMINI_API_BASE}/${model}:${method}${query}`
+}
+
 export class GeminiHttpError extends Error {
   readonly status: number
 

@@ -6,7 +6,7 @@ import { presetSpanFor, sanitizeBentoSpan } from './bento.service'
 import { deriveFreeformFromBento } from './freeform-layout.service'
 import { createDefaultChartWidget, createDefaultKpiWidget, reindexWidgets } from '@/state/dashboard-widgets'
 import { GEMINI_KEY_STORAGE } from './ai-advisor.service'
-import { explainGeminiHttpError, GeminiHttpError, GEMINI_MODELS, isRetryableGeminiStatus, waitForRetry } from './gemini-api.service'
+import { explainGeminiHttpError, GeminiHttpError, geminiEndpoint, GEMINI_MODELS, isRetryableGeminiStatus, waitForRetry } from './gemini-api.service'
 
 const PRESETS: BentoPresetId[] = ['default', 'besar-kiri', 'besar-kanan', 'besar-atas', 'kpi-fokus']
 const STREAM_TIMEOUT_MS = 90_000
@@ -139,7 +139,7 @@ async function streamPlanText(
   onProgress?: (progress: AiGenerateProgress) => void,
   onActivity?: () => void,
 ): Promise<string> {
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODELS.dashboardPlan}:streamGenerateContent?alt=sse`, {
+  const response = await fetch(geminiEndpoint(GEMINI_MODELS.dashboardPlan, 'streamGenerateContent'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
     body,
