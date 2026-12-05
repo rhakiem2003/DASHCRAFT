@@ -10,6 +10,8 @@ export interface StoredDashboard extends Dashboard {
   /** Metadata daftar agar tidak memuat rows dataset. */
   datasetFileName: string
   rowCount: number
+  /** Versi skema record. Kosong berarti record lama sebelum versi diperkenalkan. */
+  schemaVersion?: number
 }
 
 export class DashcraftDatabase extends Dexie {

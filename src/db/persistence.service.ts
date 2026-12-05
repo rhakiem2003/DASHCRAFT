@@ -2,7 +2,7 @@ import type { Dashboard } from '@/domain/dashboard.types'
 import type { Dataset } from '@/domain/dataset.types'
 import type { ActiveFilterState } from '@/domain/filter.types'
 import { db, type StoredDashboard } from './database'
-import { isStoredDashboardShape, toDomainDashboard } from './stored-records'
+import { isStoredDashboardShape, STORED_DASHBOARD_SCHEMA_VERSION, toDomainDashboard } from './stored-records'
 import { StorageError, toStorageError } from './storage-errors'
 
 export interface SaveWorkspaceInput {
@@ -36,6 +36,7 @@ function toStoredDashboard(
     filterState,
     datasetFileName: dataset.sourceFileName,
     rowCount: dataset.rowCount,
+    schemaVersion: STORED_DASHBOARD_SCHEMA_VERSION,
   }
 }
 
