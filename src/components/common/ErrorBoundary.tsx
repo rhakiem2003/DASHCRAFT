@@ -7,19 +7,21 @@ type ErrorBoundaryProps = {
   resetKey?: unknown
 }
 
-type ErrorBoundaryState = { hasError: boolean }
+type ErrorBoundaryState = { hasError: boolean; resetKey: unknown }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { hasError: false }
+  state: ErrorBoundaryState = { hasError: false, resetKey: this.props.resetKey }
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
+  static getDerivedStateFromError(): Partial<ErrorBoundaryState> {
     return { hasError: true }
   }
 
-  componentDidUpdate(previousProps: ErrorBoundaryProps) {
-    if (this.state.hasError && !Object.is(previousProps.resetKey, this.props.resetKey)) {
-      this.setState({ hasError: false })
-    }
+  static getDerivedStateFromProps(
+    props: ErrorBoundaryProps,
+    state: ErrorBoundaryState,
+  ): Partial<ErrorBoundaryState> | null {
+    if (Object.is(props.resetKey, state.resetKey)) return null
+    return { hasError: false, resetKey: props.resetKey }
   }
 
   reset = () => {
