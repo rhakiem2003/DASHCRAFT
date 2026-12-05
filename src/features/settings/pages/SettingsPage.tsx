@@ -15,6 +15,7 @@ import { storageErrorMessage, toStorageError } from '@/db/storage-errors'
 import { useStorageStatus } from '@/db/useStorageStatus'
 import { useDashboardStore } from '@/state/dashboard-store'
 import { GEMINI_KEY_STORAGE } from '@/services/ai-advisor.service'
+import { clearLocalPreferences } from '@/services/local-preferences.service'
 
 export function SettingsPage() {
   const status = useStorageStatus()
@@ -47,6 +48,7 @@ export function SettingsPage() {
   async function handleClearAll() {
     try {
       await clearAllStoredData()
+      clearLocalPreferences()
       resetSession()
       toast.success('Seluruh data lokal dihapus')
     } catch (cause) {
@@ -173,7 +175,7 @@ export function SettingsPage() {
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title="Hapus seluruh data lokal?"
-        description="Seluruh dataset dan dashboard di browser ini akan dihapus. Tindakan ini tidak dapat dibatalkan."
+        description="Seluruh dataset, dashboard, layout Bento, dan pengaturan tema di browser ini akan dihapus. Tindakan ini tidak dapat dibatalkan."
         confirmLabel="Hapus semua"
         onConfirm={() => void handleClearAll()}
       />

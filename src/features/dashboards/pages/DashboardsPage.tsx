@@ -29,6 +29,7 @@ import { useStorageStatus } from '@/db/useStorageStatus'
 import { formatRelativeTime } from '@/lib/formatters'
 import { useDashboardStore } from '@/state/dashboard-store'
 import { RenameDashboardDialog } from '../components/RenameDashboardDialog'
+import { copyDashboardThemePreferences, removeDashboardThemePreferences } from '@/services/local-preferences.service'
 
 export function DashboardsPage() {
   const status = useStorageStatus()
@@ -64,6 +65,7 @@ export function DashboardsPage() {
         })
         return
       }
+      copyDashboardThemePreferences(dashboard.id, copy.id)
       toast.success('Dashboard diduplikasi')
     } catch (cause) {
       toast.error('Dashboard gagal diduplikasi', {
@@ -77,6 +79,7 @@ export function DashboardsPage() {
     try {
       await deleteStoredDashboard(pendingDelete.id)
       deleteDashboard(pendingDelete.id)
+      removeDashboardThemePreferences(pendingDelete.id)
       toast.success('Dashboard dihapus')
     } catch (cause) {
       toast.error('Dashboard gagal dihapus', {

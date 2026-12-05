@@ -28,6 +28,7 @@ import { isAutoChartReason } from '@/services/recommendation.service'
 import type { BentoPresetId, BentoSpan, DashboardWidget } from '@/domain/dashboard.types'
 import { isDefaultRowCountKpi } from '@/state/dashboard-widgets'
 import { db } from '@/db/database'
+import { removeDashboardThemePreferences } from '@/services/local-preferences.service'
 
 export function DashboardBuilderPage() {
   const workspace = useDashboardWorkspace()
@@ -242,6 +243,7 @@ export function DashboardBuilderPage() {
     try {
       await deleteStoredDashboard(pendingSheetDelete.id, { preserveDataset: true })
       store.deleteDashboard(pendingSheetDelete.id)
+      removeDashboardThemePreferences(pendingSheetDelete.id)
       toast.success('Dashboard dihapus', { description: `Tab "${pendingSheetDelete.name}" telah dihapus.` })
       if (pendingSheetDelete.id === dashboard.id && fallback) navigate(`/builder/${fallback.id}`)
     } catch (caught) {

@@ -156,9 +156,10 @@ export async function deleteStoredDashboard(
 
 export async function clearAllStoredData(): Promise<void> {
   try {
-    await db.transaction('rw', db.datasets, db.dashboards, async () => {
+    await db.transaction('rw', db.datasets, db.dashboards, db.bentoLayouts, async () => {
       await db.datasets.clear()
       await db.dashboards.clear()
+      await db.bentoLayouts.clear()
     })
   } catch (cause) {
     throw toStorageError(cause)
