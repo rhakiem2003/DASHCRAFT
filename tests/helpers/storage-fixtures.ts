@@ -1,4 +1,4 @@
-﻿import type { Dashboard } from '@/domain/dashboard.types'
+import type { Dashboard } from '@/domain/dashboard.types'
 import type { Dataset, DatasetColumn } from '@/domain/dataset.types'
 
 export function makeColumn(overrides: Partial<DatasetColumn> = {}): DatasetColumn {

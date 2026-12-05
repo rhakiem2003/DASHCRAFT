@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { parseWorkbook, readSheetRows, type SheetLimits } from '@/services/file-import.service'
 
 function csvFile(dataRows: number, columns: number): File {

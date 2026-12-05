@@ -1,4 +1,4 @@
-﻿import 'fake-indexeddb/auto'
+import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { db, type StoredDashboard } from '@/db/database'
 import { saveWorkspace } from '@/db/persistence.service'

@@ -1,4 +1,4 @@
-﻿import 'fake-indexeddb/auto'
+import 'fake-indexeddb/auto'
 import { beforeEach, expect, it } from 'vitest'
 import { db } from '@/db/database'
 import { clearAllStoredData } from '@/db/persistence.service'

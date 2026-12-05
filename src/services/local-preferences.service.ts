@@ -1,4 +1,4 @@
-﻿const THEME_KEY_PREFIXES = ['dashcraft:theme:', 'dashcraft:theme-colors:'] as const
+const THEME_KEY_PREFIXES = ['dashcraft:theme:', 'dashcraft:theme-colors:'] as const
 const SAVED_LAYOUTS_KEY = 'dashcraft_saved_custom_layouts'
 
 function getStorage(): Storage | null {
