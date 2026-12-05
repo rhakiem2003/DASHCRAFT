@@ -1,4 +1,4 @@
-import type { WorkBook } from 'xlsx'
+import type { WorkBook, WorkSheet } from 'xlsx'
 import type { Dataset, SourceFileType } from '@/domain/dataset.types'
 import { normalizeSheet } from './data-normalizer.service'
 import { profileColumns, refreshLabelWarnings } from './data-profiler.service'
@@ -12,6 +12,19 @@ import {
 const MAX_FILE_SIZE_BYTES = 50 * 1024 * 1024
 export const MAX_FILE_SIZE_LABEL = '50 MB'
 export const ACCEPTED_EXTENSIONS = ['.xlsx', '.xls', '.csv', '.json', '.pdf', '.jpg', '.jpeg', '.png'] as const
+
+/** Batas ukuran satu worksheet agar tab browser tidak kehabisan memori. */
+export interface SheetLimits {
+  rows: number
+  columns: number
+  cells: number
+}
+
+export const DEFAULT_SHEET_LIMITS: SheetLimits = {
+  rows: 500_000,
+  columns: 300,
+  cells: 5_000_000,
+}
 
 type SpreadsheetEngine = typeof import('xlsx')
 
@@ -98,7 +111,7 @@ function asImportError(error: unknown, hasPassword: boolean): ImportError {
   return new ImportError('corrupted-file', 'File tidak dapat dibaca. Pastikan file tidak rusak dan formatnya benar.')
 }
 
-export async function parseWorkbook(file: File, password?: string): Promise<WorkBook> {
+export async function parseWorkbook(file: File, password?: string, limits: SheetLimits = DEFAULT_SHEET_LIMITS): Promise<WorkBook> {
   const buffer = await file.arrayBuffer()
   if (buffer.byteLength === 0) {
     throw new ImportError('empty-file', 'File kosong atau tidak dapat dibaca.')
@@ -129,6 +142,7 @@ export async function parseWorkbook(file: File, password?: string): Promise<Work
       type: 'array',
       cellDates: true,
       raw: fileType === 'csv',
+      sheetRows: limits.rows + 1,
       password,
     })
   } catch (error) {
@@ -145,12 +159,29 @@ export function listSheets(workbook: WorkBook): string[] {
   return [...workbook.SheetNames]
 }
 
-export async function readSheetRows(workbook: WorkBook, sheetName: string): Promise<unknown[][]> {
+function assertSheetWithinLimits(XLSX: SpreadsheetEngine, sheet: WorkSheet, sheetName: string, limits: SheetLimits) {
+  const ref = sheet['!ref']
+  if (!ref) return
+  const range = XLSX.utils.decode_range(ref)
+  const rows = range.e.r - range.s.r + 1
+  const columns = range.e.c - range.s.c + 1
+  if (rows > limits.rows) {
+    throw new ImportError('file-too-large', `Worksheet "${sheetName}" memiliki lebih dari ${limits.rows.toLocaleString('id-ID')} baris. Pecah file menjadi bagian yang lebih kecil.`)
+  }
+  if (columns > limits.columns) {
+    throw new ImportError('file-too-large', `Worksheet "${sheetName}" memiliki ${columns.toLocaleString('id-ID')} kolom; batasnya ${limits.columns.toLocaleString('id-ID')}. Hapus kolom yang tidak diperlukan.`)
+  }
+  if (rows * columns > limits.cells) {
+    throw new ImportError('file-too-large', `Worksheet "${sheetName}" terlalu besar (${(rows * columns).toLocaleString('id-ID')} sel; batas ${limits.cells.toLocaleString('id-ID')}). Kurangi baris atau kolom.`)
+  }
+}
+export async function readSheetRows(workbook: WorkBook, sheetName: string, limits: SheetLimits = DEFAULT_SHEET_LIMITS): Promise<unknown[][]> {
   const sheet = workbook.Sheets[sheetName]
   if (!sheet) {
     throw new ImportError('empty-sheet', `Worksheet "${sheetName}" tidak ditemukan.`)
   }
   const XLSX = await loadEngine()
+  assertSheetWithinLimits(XLSX, sheet, sheetName, limits)
   const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
     header: 1,
     raw: true,

@@ -16,6 +16,8 @@ export type TableCandidate = {
 
 const isEmpty = (value: unknown) => value === null || value === undefined || String(value).trim() === ''
 const text = (value: unknown) => value instanceof Date ? value.toLocaleDateString() : String(value ?? '').trim()
+const MAX_PDF_PAGES = 100
+const MAX_OCR_PAGES = 15
 
 function tableCandidate(
   matrix: unknown[][],
@@ -143,10 +145,22 @@ function jsonMatrices(value: unknown, path: string, output: TableCandidate[]) {
 async function extractSpreadsheet(file: File, password?: string): Promise<TableCandidate[]> {
   const workbook: WorkBook = await parseWorkbook(file, password)
   const candidates: TableCandidate[] = []
+  let oversize: ImportError | null = null
   for (const sheetName of workbook.SheetNames) {
-    const raw = await readSheetRows(workbook, sheetName)
+    let raw: unknown[][]
+    try {
+      raw = await readSheetRows(workbook, sheetName)
+    } catch (error) {
+      // Satu worksheet yang terlalu besar tidak boleh menghalangi worksheet lain.
+      if (error instanceof ImportError && error.code === 'file-too-large') {
+        oversize ??= error
+        continue
+      }
+      throw error
+    }
     candidates.push(...splitSpreadsheetRegions(raw, `sheet-${workbook.SheetNames.indexOf(sheetName)}`, sheetName))
   }
+  if (candidates.length === 0 && oversize) throw oversize
   return candidates
 }
 
@@ -225,6 +239,10 @@ async function extractPdf(file: File, password?: string): Promise<TableCandidate
   const candidates: TableCandidate[] = []
   let ocrWorker: OcrWorker | null = null
   try {
+    if (pdf.numPages > MAX_PDF_PAGES) {
+      throw new ImportError('file-too-large', `PDF memiliki ${pdf.numPages} halaman; batasnya ${MAX_PDF_PAGES} halaman. Pecah PDF menjadi bagian yang lebih kecil.`)
+    }
+    let ocrPages = 0
     for (let pageNumber = 1; pageNumber <= pdf.numPages; pageNumber += 1) {
       const page = await pdf.getPage(pageNumber)
       let canvas: HTMLCanvasElement | null = null
@@ -238,6 +256,10 @@ async function extractPdf(file: File, password?: string): Promise<TableCandidate
         let matrix = groupWordsIntoRows(words)
         let candidate = tableCandidate(matrix, 'pdf', `Page ${pageNumber} table`, `pdf-${pageNumber}`, pageNumber)
         if (!candidate) {
+          ocrPages += 1
+          if (ocrPages > MAX_OCR_PAGES) {
+            throw new ImportError('file-too-large', `PDF hasil scan ini membutuhkan OCR di lebih dari ${MAX_OCR_PAGES} halaman. Pecah PDF menjadi bagian yang lebih kecil.`)
+          }
           const viewport = page.getViewport({ scale: 1.7 })
           canvas = document.createElement('canvas')
           canvas.width = Math.ceil(viewport.width)
