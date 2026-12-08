@@ -34,7 +34,7 @@ npm run dev
 - Dashboard disimpan hanya saat tombol **Simpan** diklik; badge menunjukkan “Belum disimpan” atau “Tersimpan”.
 - Filter terakhir ikut tersimpan dan dipulihkan saat dashboard dibuka kembali.
 - **Pengaturan → Hapus seluruh data lokal** menghapus semua dataset, dashboard, layout Bento, dan pengaturan tema di browser ini.
-- PNG/PDF menangkap area judul, filter, dan visual; kontrol editor tidak ikut. Ekspor `.xlsx` berisi snapshot statis, bukan dashboard interaktif yang identik dengan aplikasi. Untuk PivotTable/PivotChart dan slicer Excel, gunakan starter `.xlsm` bersama modul VBA; hasilnya tetap perlu diperiksa dan disesuaikan di Excel. PDF hasil scan dan gambar menggunakan OCR bahasa Inggris untuk pengenalan tabel, sehingga label dan angka hasil OCR harus diverifikasi.
+- PNG/PDF menangkap area judul, filter, dan visual; kontrol editor tidak ikut. Ekspor `.xlsx` berisi snapshot statis, bukan dashboard interaktif yang identik dengan aplikasi. Untuk PivotTable/PivotChart dan slicer Excel, gunakan starter `.xlsm` bersama modul VBA; hasilnya tetap perlu diperiksa dan disesuaikan di Excel. PDF hasil scan dan gambar menggunakan OCR bahasa Inggris dengan aset yang di-host bersama aplikasi; label dan angka hasil OCR harus diverifikasi.
 - CSV memakai nama tampilan kolom, seluruh kolom, nilai ternormalisasi, dan hanya baris yang lolos filter.
 - Teks CSV yang diawali karakter formula spreadsheet (`=`, `+`, `-`, atau `@`) diberi awalan teks agar tidak langsung dieksekusi ketika dibuka di aplikasi spreadsheet.
 

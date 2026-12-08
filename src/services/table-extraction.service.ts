@@ -191,7 +191,12 @@ async function loadPdfJs() {
 
 async function createOcrWorker() {
   const { createWorker } = await import('tesseract.js')
-  return createWorker('eng')
+  const baseUrl = import.meta.env.BASE_URL
+  return createWorker('eng', undefined, {
+    workerPath: `${baseUrl}tesseract/worker.min.js`,
+    corePath: `${baseUrl}tesseract/core`,
+    langPath: `${baseUrl}tesseract/lang`,
+  })
 }
 
 type OcrWorker = Awaited<ReturnType<typeof createOcrWorker>>

@@ -72,6 +72,17 @@ describe('PDF table OCR resources', () => {
     expect(candidates[0]?.rows).toEqual([['Jakarta', '120']])
     expect(candidates.every((candidate) => candidate.warnings?.some((warning) => warning.includes('OCR digunakan')))).toBe(true)
     expect(createWorkerMock).toHaveBeenCalledTimes(1)
+    const workerOptions = createWorkerMock.mock.calls[0]?.[2] as {
+      workerPath: string
+      corePath: string
+      langPath: string
+    } | undefined
+    expect(workerOptions?.workerPath).toMatch(/(?:^|\/)tesseract\/worker\.min\.js$/)
+    expect(workerOptions?.corePath).toMatch(/(?:^|\/)tesseract\/core$/)
+    expect(workerOptions?.langPath).toMatch(/(?:^|\/)tesseract\/lang$/)
+    expect(workerOptions?.workerPath).not.toMatch(/^https?:\/\//)
+    expect(workerOptions?.corePath).not.toMatch(/^https?:\/\//)
+    expect(workerOptions?.langPath).not.toMatch(/^https?:\/\//)
     expect(workerMock.recognize).toHaveBeenCalledTimes(2)
     expect(workerMock.terminate).toHaveBeenCalledTimes(1)
     expect(pageMocks.every((page) => page.cleanup.mock.calls.length === 1)).toBe(true)
