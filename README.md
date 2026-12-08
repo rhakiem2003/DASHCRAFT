@@ -45,6 +45,7 @@ npm run dev
 - Impor metadata Croissant JSON yang merujuk file data lewat URL http(s); aplikasi meminta konfirmasi sebelum mengunduh.
 - Bento Builder (`/bento-builder`): halaman terpisah untuk menyusun dan menyimpan layout Bento.
 - Insight dapat diekspor sebagai presentasi `.pptx`.
+- Pengaturan dapat mengekspor dan memulihkan cadangan gzip `.dashcraft.json.gz`; pemulihan menambahkan salinan tanpa menimpa data lokal. API key Gemini tidak disertakan.
 
 ## Privasi dan fitur AI
 

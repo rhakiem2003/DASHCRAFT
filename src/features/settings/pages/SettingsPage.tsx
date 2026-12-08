@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ChangeEvent } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Database, Info, KeyRound, Palette, ShieldCheck } from 'lucide-react'
+import { Database, Download, Info, KeyRound, Palette, ShieldCheck, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { PageContainer } from '@/components/layout/PageContainer'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { StorageUnavailableNotice } from '@/components/common/StorageUnavailableNotice'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import {
   clearAllStoredData,
@@ -20,6 +21,19 @@ import { useStorageStatus } from '@/db/useStorageStatus'
 import { useDashboardStore } from '@/state/dashboard-store'
 import { GEMINI_KEY_STORAGE } from '@/services/ai-advisor.service'
 import { clearLocalPreferences } from '@/services/local-preferences.service'
+import {
+  createLocalBackupBlob,
+  readLocalBackup,
+  restoreBackupAsCopies,
+  type BackupCounts,
+  type DashcraftBackup,
+} from '@/services/local-backup.service'
+
+function backupErrorDescription(cause: unknown): string {
+  const normalized = toStorageError(cause)
+  if (normalized.code !== 'unknown') return storageErrorMessage(normalized)
+  return cause instanceof Error ? cause.message : storageErrorMessage(normalized)
+}
 
 export function SettingsPage() {
   const status = useStorageStatus()
@@ -41,6 +55,11 @@ export function SettingsPage() {
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [pruneOpen, setPruneOpen] = useState(false)
   const [persisted, setPersisted] = useState<boolean | null>(null)
+  const backupInputRef = useRef<HTMLInputElement>(null)
+  const backupToRestoreRef = useRef<DashcraftBackup | null>(null)
+  const [backupBusy, setBackupBusy] = useState(false)
+  const [restoreOpen, setRestoreOpen] = useState(false)
+  const [restorePreview, setRestorePreview] = useState<(BackupCounts & { fileName: string }) | null>(null)
 
   useEffect(() => {
     let active = true
@@ -96,6 +115,72 @@ export function SettingsPage() {
       toast.error('Dataset gagal dibersihkan', {
         description: storageErrorMessage(toStorageError(cause)),
       })
+    }
+  }
+
+  async function handleExportBackup() {
+    setBackupBusy(true)
+    try {
+      const blob = await createLocalBackupBlob()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `dashcraft-${new Date().toISOString().slice(0, 10)}.dashcraft.json.gz`
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      toast.success('Cadangan berhasil dibuat', {
+        description: `${(blob.size / (1024 * 1024)).toFixed(1)} MB setelah kompresi`,
+      })
+    } catch (cause) {
+      toast.error('Cadangan gagal dibuat', { description: backupErrorDescription(cause) })
+    } finally {
+      setBackupBusy(false)
+    }
+  }
+
+  async function handleBackupFileSelected(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
+    if (!file) return
+    setBackupBusy(true)
+    try {
+      const backup = await readLocalBackup(file)
+      backupToRestoreRef.current = backup
+      setRestorePreview({
+        fileName: file.name,
+        datasets: backup.datasets.length,
+        dashboards: backup.dashboards.length,
+        bentoLayouts: backup.bentoLayouts.length,
+        savedCustomLayouts: backup.savedCustomLayouts.length,
+      })
+      setRestoreOpen(true)
+    } catch (cause) {
+      backupToRestoreRef.current = null
+      toast.error('Cadangan tidak dapat dibaca', { description: backupErrorDescription(cause) })
+    } finally {
+      setBackupBusy(false)
+    }
+  }
+
+  async function handleRestoreBackup() {
+    const backup = backupToRestoreRef.current
+    if (!backup) return
+    setBackupBusy(true)
+    try {
+      const restored = await restoreBackupAsCopies(backup)
+      resetSession()
+      setRestoreOpen(false)
+      backupToRestoreRef.current = null
+      setRestorePreview(null)
+      toast.success('Cadangan dipulihkan sebagai salinan', {
+        description: `${restored.dashboards} dashboard, ${restored.datasets} dataset, dan ${restored.bentoLayouts} layout Bento ditambahkan.`,
+      })
+    } catch (cause) {
+      toast.error('Pemulihan cadangan gagal', { description: backupErrorDescription(cause) })
+    } finally {
+      setBackupBusy(false)
     }
   }
 
@@ -182,6 +267,37 @@ export function SettingsPage() {
                 </Button>
               ) : null}
 
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={status !== 'available' || backupBusy}
+                  onClick={() => void handleExportBackup()}
+                >
+                  <Download className="size-4" />
+                  Ekspor cadangan
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={status !== 'available' || backupBusy}
+                  onClick={() => backupInputRef.current?.click()}
+                >
+                  <Upload className="size-4" />
+                  Pulihkan cadangan
+                </Button>
+                <input
+                  ref={backupInputRef}
+                  type="file"
+                  accept=".gz,application/gzip"
+                  className="hidden"
+                  onChange={(event) => void handleBackupFileSelected(event)}
+                />
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">
+                Cadangan mencakup baris dataset, dashboard, layout Bento, tema, dan preset layout. API key Gemini tidak disertakan.
+              </p>
+
             </div>
           </div>
           <StorageUnavailableNotice className="mt-4" />
@@ -252,6 +368,35 @@ export function SettingsPage() {
         confirmLabel="Bersihkan"
         onConfirm={() => void handlePruneOrphans()}
       />
+      <Dialog open={restoreOpen} onOpenChange={(open) => {
+        setRestoreOpen(open)
+        if (!open) {
+          backupToRestoreRef.current = null
+          setRestorePreview(null)
+        }
+      }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Pulihkan cadangan sebagai salinan?</DialogTitle>
+            <DialogDescription>
+              {restorePreview
+                ? `${restorePreview.fileName}: ${restorePreview.datasets} dataset, ${restorePreview.dashboards} dashboard, ${restorePreview.bentoLayouts} layout Bento, dan ${restorePreview.savedCustomLayouts} preset. Data yang ada tetap tersimpan; ID salinan akan dibuat baru.`
+                : 'Data yang ada tetap tersimpan; record dari cadangan ditambahkan sebagai salinan.'}
+            </DialogDescription>
+          </DialogHeader>
+          <p className="text-xs text-muted-foreground">
+            Pastikan ruang penyimpanan browser cukup. Jika transaksi IndexedDB gagal karena kuota, record hasil pemulihan dibatalkan.
+          </p>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="outline" disabled={backupBusy}>Batal</Button>
+            </DialogClose>
+            <Button disabled={backupBusy || !restorePreview} onClick={() => void handleRestoreBackup()}>
+              Pulihkan sebagai salinan
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
     </PageContainer>
   )
