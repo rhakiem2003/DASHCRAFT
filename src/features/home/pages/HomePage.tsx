@@ -44,7 +44,7 @@ export function HomePage() {
           />
           <p className="mt-3 text-xs text-muted-foreground">
             Pilih tabel yang terdeteksi dari file Anda sebelum membuat dashboard. Data Anda tidak dikirim ke
-            layanan eksternal.
+            layanan eksternal, kecuali Anda memakai fitur AI (opsional).
           </p>
         </section>
 
