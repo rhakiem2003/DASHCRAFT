@@ -311,8 +311,8 @@ describe('Power BI PBIP export', () => {
     expect(encoded).toBeTruthy()
     const csv = Buffer.from(encoded!, 'base64').toString('utf8')
     expect(csv).toContain('"Order Date","Customer","Region","Revenue","Cost","Revenue (2)"')
-    expect(csv).toContain('"2026-01-01T17:00:00.000Z","Ari","West","120","40","10"')
-    expect(csv).toContain('"2026-02-02T17:00:00.000Z","Bela","East","180","60","20"')
+    expect(csv).toContain('"2026-01-02","Ari","West","120","40","10"')
+    expect(csv).toContain('"2026-02-03","Bela","East","180","60","20"')
   })
 
   it('normalizes Indonesian numeric and date strings before embedding typed columns', () => {
@@ -333,7 +333,49 @@ describe('Power BI PBIP export', () => {
     const encoded = model.split('Binary.FromText("')[1]?.split('"')[0]
     expect(encoded).toBeTruthy()
     const csv = Buffer.from(encoded!, 'base64').toString('utf8')
-    expect(csv).toContain('"2026-11-15T17:00:00.000Z","Citra","South","1234.5","234.5","1000"')
+    expect(csv).toContain('"2026-11-16","Citra","South","1234.5","234.5","1000"')
+  })
+
+  it('keeps offset timestamps as instants when embedding date columns', () => {
+    const timestampDataset: Dataset = {
+      ...dataset,
+      rows: [{
+        date: '2026-11-16T00:30:00+14:00',
+        customer: 'Citra',
+        region: 'South',
+        revenue: 100,
+        cost: 20,
+        revenueCopy: 5,
+      }],
+      rowCount: 1,
+    }
+    const entries = buildPowerBiProjectEntries(dashboard, timestampDataset)
+    const model = findEntry(entries, 'tables/Dataset.tmdl')
+    const encoded = model.split('Binary.FromText("')[1]?.split('"')[0]
+    expect(encoded).toBeTruthy()
+    const csv = Buffer.from(encoded!, 'base64').toString('utf8')
+    expect(csv).toContain('"2026-11-15T10:30:00.000Z","Citra"')
+  })
+
+  it('exports Excel Date values as local wall-clock values without an offset', () => {
+    const excelDateDataset: Dataset = {
+      ...dataset,
+      rows: [{
+        date: new Date(2026, 10, 16),
+        customer: 'Citra',
+        region: 'South',
+        revenue: 100,
+        cost: 20,
+        revenueCopy: 5,
+      }],
+      rowCount: 1,
+    }
+    const entries = buildPowerBiProjectEntries(dashboard, excelDateDataset)
+    const model = findEntry(entries, 'tables/Dataset.tmdl')
+    const encoded = model.split('Binary.FromText("')[1]?.split('"')[0]
+    expect(encoded).toBeTruthy()
+    const csv = Buffer.from(encoded!, 'base64').toString('utf8')
+    expect(csv).toContain('"2026-11-16","Citra"')
   })
 
   it('rejects missing dataset columns or rows instead of producing a broken project', () => {

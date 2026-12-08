@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { matchesType, toDate, toNumber } from '@/lib/value-utils'
-import { formatCellValue } from '@/lib/formatters'
+import { matchesType, toDate, toDateOnlyString, toLocalDateTimeString, toNumber } from '@/lib/value-utils'
+import { formatCellValue, formatDateForGroup, formatDateValue } from '@/lib/formatters'
 import { inferColumnType } from '@/services/data-profiler.service'
 
 describe('Indonesian spreadsheet value parsing', () => {
@@ -47,6 +47,30 @@ describe('Indonesian spreadsheet value parsing', () => {
       expect(toDate(input)).toBeNull()
     },
   )
+
+  it.each([
+    ['2026-11-16', '2026-11-16'],
+    ['16/11/2026', '2026-11-16'],
+    ['16 November 2026', '2026-11-16'],
+    ['Nov 16, 2026', '2026-11-16'],
+  ])('normalizes date-only value %s without a timezone shift', (input, expected) => {
+    expect(toDateOnlyString(input)).toBe(expected)
+  })
+
+  it('does not classify timestamps as date-only values', () => {
+    expect(toDateOnlyString('2026-11-16T00:30:00+14:00')).toBeNull()
+  })
+
+  it('serializes local Date values without adding a timezone offset', () => {
+    expect(toLocalDateTimeString(new Date(2026, 10, 16))).toBe('2026-11-16')
+    expect(toLocalDateTimeString(new Date(2026, 10, 16, 8, 30))).toBe('2026-11-16T08:30:00.000')
+  })
+
+  it('formats local calendar components independently of the formatter timezone', () => {
+    const localMidnight = new Date(2026, 11, 1)
+    expect(formatDateForGroup(localMidnight, 'month')).toBe('Des 2026')
+    expect(formatDateValue(localMidnight)).toBe('01/12/2026')
+  })
 
   it('uses the same parsing rules for column mismatch checks', () => {
     expect(matchesType('Rp 10.000,50', 'number')).toBe(true)

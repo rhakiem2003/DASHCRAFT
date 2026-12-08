@@ -12,18 +12,28 @@ const percentFormatter = new Intl.NumberFormat('id-ID', {
   style: 'percent',
   maximumFractionDigits: 2,
 })
-const yearFormatter = new Intl.DateTimeFormat('id-ID', { year: 'numeric' })
-const monthFormatter = new Intl.DateTimeFormat('id-ID', { month: 'short', year: 'numeric' })
+const dateTimeZone = 'UTC'
+const yearFormatter = new Intl.DateTimeFormat('id-ID', { year: 'numeric', timeZone: dateTimeZone })
+const monthFormatter = new Intl.DateTimeFormat('id-ID', { month: 'short', year: 'numeric', timeZone: dateTimeZone })
 const dayGroupFormatter = new Intl.DateTimeFormat('id-ID', {
   day: 'numeric',
   month: 'short',
   year: 'numeric',
+  timeZone: dateTimeZone,
 })
 const dateFormatter = new Intl.DateTimeFormat('id-ID', {
   day: '2-digit',
   month: '2-digit',
   year: 'numeric',
+  timeZone: dateTimeZone,
 })
+
+function calendarDateInUtc(date: Date): Date {
+  const calendarDate = new Date(0)
+  calendarDate.setUTCFullYear(date.getFullYear(), date.getMonth(), date.getDate())
+  calendarDate.setUTCHours(0, 0, 0, 0)
+  return calendarDate
+}
 
 export function formatNumber(value: number, format: NumberFormat = 'default'): string {
   if (!Number.isFinite(value)) return '–'
@@ -48,13 +58,14 @@ export function formatCompactNumber(value: number): string {
 }
 
 export function formatDateForGroup(date: Date, group: DateGroup): string {
-  if (group === 'year') return yearFormatter.format(date)
-  if (group === 'month') return monthFormatter.format(date)
-  return dayGroupFormatter.format(date)
+  const calendarDate = calendarDateInUtc(date)
+  if (group === 'year') return yearFormatter.format(calendarDate)
+  if (group === 'month') return monthFormatter.format(calendarDate)
+  return dayGroupFormatter.format(calendarDate)
 }
 
 export function formatDateValue(value: Date): string {
-  return dateFormatter.format(value)
+  return dateFormatter.format(calendarDateInUtc(value))
 }
 
 export function formatCellValue(value: unknown, type?: ColumnType): string {

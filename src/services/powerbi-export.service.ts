@@ -5,7 +5,7 @@ import type {
 } from '@/domain/dashboard.types'
 import type { Aggregation, Dataset, DatasetColumn, DatasetRow } from '@/domain/dataset.types'
 import { sanitizeFileName } from './export.service'
-import { toBoolean, toDate, toNumber } from '@/lib/value-utils'
+import { toBoolean, toDate, toDateOnlyString, toLocalDateTimeString, toNumber } from '@/lib/value-utils'
 import { createStoredZip, type ZipEntry } from './zip-store.service'
 
 interface PowerBiField {
@@ -88,8 +88,15 @@ function csvValue(value: unknown, column: DatasetColumn): string {
     return parsed === null ? '' : String(parsed)
   }
   if (column.type === 'date') {
+    const dateOnly = toDateOnlyString(value)
+    if (dateOnly) return dateOnly
     const parsed = toDate(value)
-    return parsed ? parsed.toISOString() : ''
+    if (!parsed) return ''
+    if (value instanceof Date) return toLocalDateTimeString(parsed)
+    if (typeof value === 'string' && !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value.trim())) {
+      return toLocalDateTimeString(parsed)
+    }
+    return parsed.toISOString()
   }
   if (column.type === 'boolean') {
     const parsed = toBoolean(value)

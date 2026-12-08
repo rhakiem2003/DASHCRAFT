@@ -166,6 +166,33 @@ export function toDate(value: unknown): Date | null {
   return null
 }
 
+const DATE_ONLY_PATTERNS = [
+  /^\d{4}-\d{1,2}-\d{1,2}$/,
+  /^\d{1,2}[/-]\d{1,2}[/-]\d{4}$/,
+  /^\d{1,2}[\s/-]+[a-zA-Z]+\.?[\s,-]+\d{4}$/,
+  /^[a-zA-Z]+\.?\s+\d{1,2},?\s+\d{4}$/,
+]
+
+/** Returns a canonical calendar date for date-only strings, without creating a timezone-dependent instant. */
+export function toDateOnlyString(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const trimmed = value.trim()
+  if (!DATE_ONLY_PATTERNS.some((pattern) => pattern.test(trimmed))) return null
+  const parsed = toDate(trimmed)
+  return parsed ? getDateBucket(parsed, 'day') : null
+}
+
+/** Serializes a Date using its local calendar fields without attaching a timezone. */
+export function toLocalDateTimeString(value: Date): string {
+  const date = getDateBucket(value, 'day')
+  const hour = String(value.getHours()).padStart(2, '0')
+  const minute = String(value.getMinutes()).padStart(2, '0')
+  const second = String(value.getSeconds()).padStart(2, '0')
+  const millisecond = String(value.getMilliseconds()).padStart(3, '0')
+  if (hour === '00' && minute === '00' && second === '00' && millisecond === '000') return date
+  return `${date}T${hour}:${minute}:${second}.${millisecond}`
+}
+
 export function toBoolean(value: unknown): boolean | null {
   if (typeof value === 'boolean') return value
   if (typeof value === 'string') {

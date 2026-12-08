@@ -300,6 +300,8 @@ describe('local calendar bucket ranges and timelines', () => {
   ]
 
   it('sorts observed multi-year months, deduplicates, and labels them in Indonesian with year', () => {
+    const dateObject = timelineRows[6].date instanceof Date ? timelineRows[6].date : null
+    const dateObjectTime = dateObject?.getTime()
     const periods = getTimelinePeriods(timelineRows, 'date', 'month')
     expect(periods).toEqual([
       { key: '2024-02', label: 'Feb 2024', start: '2024-02-01', end: '2024-02-29' },
@@ -309,7 +311,8 @@ describe('local calendar bucket ranges and timelines', () => {
       { key: '2026-12', label: 'Des 2026', start: '2026-12-01', end: '2026-12-31' },
       { key: '2027-01', label: 'Jan 2027', start: '2027-01-01', end: '2027-01-31' },
     ])
-    expect(timelineRows[6].date).toEqual(new Date(2024, 1, 1))
+    expect(timelineRows[6].date).toBe(dateObject)
+    expect(dateObject?.getTime()).toBe(dateObjectTime)
   })
 
   it('provides full sorted quarter bounds, including leap-year Q1 and year-end Q4', () => {
