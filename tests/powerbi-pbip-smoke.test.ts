@@ -1,3 +1,6 @@
+// Smoke test opsional untuk ekspor Power BI (PBIP). Dilewati kecuali env DASHCRAFT_PBIP_SMOKE_PATH diset.
+// Menjalankan (bash):       DASHCRAFT_PBIP_SMOKE_PATH=<path-file.zip> npx vitest run tests/powerbi-pbip-smoke.test.ts
+// Menjalankan (PowerShell): $env:DASHCRAFT_PBIP_SMOKE_PATH='<path-file.zip>'; npx vitest run tests/powerbi-pbip-smoke.test.ts
 import { writeFileSync } from 'node:fs'
 import { it } from 'vitest'
 import type { Dashboard } from '@/domain/dashboard.types'
