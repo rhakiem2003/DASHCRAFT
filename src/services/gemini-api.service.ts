@@ -1,5 +1,5 @@
 export const GEMINI_MODELS = {
-  dashboardPlan: 'gemini-3.8-flash',
+  dashboardPlan: 'gemini-3.5-flash-lite',
   dashboardAdvice: 'gemini-3.5-flash-lite',
 } as const
 

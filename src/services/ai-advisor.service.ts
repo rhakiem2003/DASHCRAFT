@@ -13,7 +13,7 @@ import {
 
 export const GEMINI_KEY_STORAGE = 'dashcraft:gemini-api-key'
 
-const ADVICE_TIMEOUT_MS = 45_000
+const ADVICE_TIMEOUT_MS = 120_000
 const MAX_TRANSIENT_RETRIES = 1
 
 interface GeminiAdviceResponse {
@@ -141,10 +141,7 @@ export async function requestAiDashboardAdvice(
 ): Promise<string> {
   const controller = new AbortController()
   let timedOut = false
-  const timeout = setTimeout(() => {
-    timedOut = true
-    controller.abort()
-  }, ADVICE_TIMEOUT_MS)
+  let timeout: ReturnType<typeof setTimeout> | undefined
   const forwardAbort = () => controller.abort()
 
   if (externalSignal?.aborted) controller.abort()
@@ -201,6 +198,12 @@ export async function requestAiDashboardAdvice(
       generationConfig: { temperature: 0.1, maxOutputTokens: 900 },
     })
 
+    // Local aggregation can take time on large datasets; only bound the Gemini request.
+    timeout = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, ADVICE_TIMEOUT_MS)
+
     let response: Response | null = null
     for (let attempt = 0; attempt <= MAX_TRANSIENT_RETRIES; attempt += 1) {
       try {
@@ -250,14 +253,14 @@ export async function requestAiDashboardAdvice(
   } catch (cause) {
     if (controller.signal.aborted) {
       if (externalSignal?.aborted) throw new Error('Permintaan AI dibatalkan.')
-      if (timedOut) throw new Error('AI Advisor melewati batas 45 detik. Coba lagi atau gunakan mode Auto.')
+      if (timedOut) throw new Error('Gemini belum menyelesaikan insight dalam 120 detik. Coba lagi atau gunakan mode Auto.')
     }
     if (cause instanceof TypeError) {
       throw new Error('Tidak dapat terhubung ke Gemini. Periksa internet, DNS, dan pembatasan jaringan browser.')
     }
     throw cause
   } finally {
-    clearTimeout(timeout)
+    if (timeout !== undefined) clearTimeout(timeout)
     externalSignal?.removeEventListener('abort', forwardAbort)
   }
 }

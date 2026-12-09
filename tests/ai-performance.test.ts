@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { buildTableDataset } from '@/services/file-import.service'
 import { buildAiSafeDatasetSummary } from '@/services/insight.service'
 import { requestAiDashboardAdvice } from '@/services/ai-advisor.service'
@@ -224,6 +224,35 @@ describe('AI advisor request reliability', () => {
       await expect(requestAiDashboardAdvice(dataset, dashboard, 'test-key')).rejects.toThrow('Kuota atau batas pemakaian Gemini habis')
       expect(calls).toBe(1)
     } finally {
+      globalThis.fetch = originalFetch
+    }
+  })
+
+  it('gives the Gemini network request a 120-second deadline', async () => {
+    const dataset = await miniDataset()
+    const dashboard = dashboardFor(dataset)
+    const originalFetch = globalThis.fetch
+    let requestSignal: AbortSignal | undefined
+    const abortError = () => new DOMException('The operation was aborted.', 'AbortError')
+
+    vi.useFakeTimers()
+    globalThis.fetch = ((_input: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      requestSignal = init?.signal ?? undefined
+      requestSignal?.addEventListener('abort', () => reject(abortError()), { once: true })
+    })) as typeof fetch
+
+    try {
+      const request = requestAiDashboardAdvice(dataset, dashboard, 'test-key')
+      const rejected = expect(request).rejects.toThrow('insight dalam 120 detik')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(requestSignal?.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(119_999)
+      expect(requestSignal?.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await rejected
+      expect(requestSignal?.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
       globalThis.fetch = originalFetch
     }
   })

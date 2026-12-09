@@ -9,8 +9,8 @@ import { GEMINI_KEY_STORAGE } from './ai-advisor.service'
 import { explainGeminiHttpError, GeminiHttpError, geminiEndpoint, GEMINI_MODELS, isRetryableGeminiStatus, waitForRetry } from './gemini-api.service'
 
 const PRESETS: BentoPresetId[] = ['default', 'besar-kiri', 'besar-kanan', 'besar-atas', 'kpi-fokus']
-const STREAM_TIMEOUT_MS = 90_000
-const STREAM_STALL_MS = 35_000
+const STREAM_TIMEOUT_MS = 180_000
+const STREAM_STALL_MS = 90_000
 const MAX_TRANSIENT_RETRIES = 1
 const MAX_PLAN_CHARTS = 5
 const MAX_PLAN_KPIS = 2
@@ -119,12 +119,11 @@ function parsePlan(text: string): Record<string, unknown> {
 function requestBody(parts: Array<Record<string, unknown>>, withThinkingConfig: boolean): string {
   const generationConfig: Record<string, unknown> = {
     temperature: 0.4,
-    maxOutputTokens: 6000,
+    maxOutputTokens: 4500,
     responseMimeType: 'application/json',
   }
-  // Gemini 3.x hanya menerima thinkingLevel; thinkingBudget ditolak 400, dan
-  // thinking bawaan (medium) memakan maxOutputTokens sehingga JSON terpotong.
-  if (withThinkingConfig) generationConfig.thinkingConfig = { thinkingLevel: 'low' }
+  // Flash-Lite mendukung minimal thinking, cukup untuk rencana JSON sederhana.
+  if (withThinkingConfig) generationConfig.thinkingConfig = { thinkingLevel: 'minimal' }
   return JSON.stringify({
     systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
     contents: [{ role: 'user', parts }],
@@ -249,8 +248,8 @@ export async function generateDashboardPlan(input: AiGenerateInput): Promise<Rec
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === 'AbortError') {
       if (input.signal?.aborted) throw new Error('Generasi dibatalkan.')
-      if (abortReason === 'stall') throw new Error('Koneksi ke AI tersendat — tidak ada data selama 35 detik. Coba lagi.')
-      throw new Error('AI tidak merespons dalam 90 detik. Coba lagi — periksa koneksi internet.')
+      if (abortReason === 'stall') throw new Error('Gemini belum mengirim data selama 90 detik. Batalkan atau coba lagi beberapa saat.')
+      throw new Error('Gemini belum menyelesaikan rancangan dalam 180 detik. Coba lagi — periksa koneksi internet atau status Gemini.')
     }
     if (cause instanceof GeminiHttpError) {
       throw new Error(explainGeminiHttpError(cause.status, cause.message))

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { buildTableDataset } from '@/services/file-import.service'
 import { requestAiDashboardAdvice } from '@/services/ai-advisor.service'
 import {
@@ -198,25 +198,61 @@ describe('konfigurasi request untuk Gemini 3.x', () => {
     return new Response(stream, { status: 200 })
   }
 
-  it('memakai thinkingLevel low (bukan thinkingBudget) dan budget token cukup besar', async () => {
+  it('memakai model Flash-Lite, minimal thinking, dan budget token terukur', async () => {
     const dataset = await miniDataset()
     const bodies: string[] = []
+    const urls: string[] = []
     const original = globalThis.fetch
-    globalThis.fetch = (async (_url: unknown, init?: { body?: string }) => {
+    globalThis.fetch = (async (url: unknown, init?: { body?: string }) => {
+      urls.push(String(url))
       bodies.push(typeof init?.body === 'string' ? init.body : '')
       return sseResponse(JSON.stringify({ name: 'Konfig', widgets: [{ kind: 'kpi', title: 'Total', metric: 'sum', fieldId: 'col_1', numberFormat: 'default' }] }))
     }) as typeof fetch
     try {
       await generateDashboardPlan({ dataset, apiKey: 'test', description: '' })
-      expect(bodies[0]).toContain('"thinkingLevel":"low"')
+      expect(urls[0]).toContain('gemini-3.5-flash-lite')
+      expect(bodies[0]).toContain('"thinkingLevel":"minimal"')
       expect(bodies[0]).not.toContain('thinkingBudget')
-      expect(bodies[0]).toContain('"maxOutputTokens":6000')
+      expect(bodies[0]).toContain('"maxOutputTokens":4500')
       const request = JSON.parse(bodies[0]) as { contents: Array<{ parts: Array<{ text?: string }> }> }
       const datasetContext = request.contents[0]?.parts[0]?.text ?? ''
       expect(datasetContext).toContain('"distinctCount":2')
       expect(datasetContext).toContain('"nullCount":0')
       expect(datasetContext).not.toContain('Kopi')
     } finally {
+      globalThis.fetch = original
+    }
+  })
+
+  it('tidak menganggap jeda 35 detik sebagai koneksi macet', async () => {
+    const dataset = await miniDataset()
+    const original = globalThis.fetch
+    let requestSignal: AbortSignal | undefined
+    vi.useFakeTimers()
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => {
+      requestSignal = init?.signal ?? undefined
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          requestSignal?.addEventListener('abort', () => {
+            controller.error(new DOMException('The operation was aborted.', 'AbortError'))
+          }, { once: true })
+        },
+      }), { status: 200 })
+    }) as typeof fetch
+
+    try {
+      const request = generateDashboardPlan({ dataset, apiKey: 'test', description: '' })
+      const rejected = expect(request).rejects.toThrow('selama 90 detik')
+      await vi.advanceTimersByTimeAsync(0)
+      await vi.advanceTimersByTimeAsync(35_000)
+      expect(requestSignal?.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(54_999)
+      expect(requestSignal?.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      await rejected
+      expect(requestSignal?.aborted).toBe(true)
+    } finally {
+      vi.useRealTimers()
       globalThis.fetch = original
     }
   })
